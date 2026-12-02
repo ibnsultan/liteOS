@@ -33,27 +33,16 @@ The preview shows the page from the open folder, with its stylesheets, scripts a
 
 ## Terminal
 
-The terminal has a fixed set of file commands. They work inside the open folder only, through the same file access as the explorer. It isn't a server shell: nothing typed here runs on the server, and there are no pipes, redirection, variables or network commands.
+The terminal is the LiteOS shell, the same one as the [Terminal](terminal.md) app: pipes, redirection, variables, aliases, scripts with `if`, `for` and `while`, and about sixty commands for files, text, archives and the desktop. The Terminal page describes all of it.
 
-| Command                                         | What it does                                         |
-| ----------------------------------------------- | ---------------------------------------------------- |
-| `help`                                        | Lists the commands                                   |
-| `pwd`                                         | Shows the current folder                             |
-| `ls [path]`                                   | Lists a folder                                       |
-| `cd [path]`                                   | Changes folder (no path: back to the project folder) |
-| `tree [path]`                                 | Shows a folder and everything in it                  |
-| `cat <file>`                                  | Shows a file                                         |
-| `head [-n N] <file>` / `tail [-n N] <file>` | Shows the first or last lines of a file              |
-| `find [path] [-name pattern]`                 | Finds files by name (`*` and `?` wildcards)      |
-| `grep [-i] <pattern> [path]`                  | Searches file contents                               |
-| `mkdir [-p] <folder>`                         | Creates a folder                                     |
-| `touch <file>`                                | Creates an empty file                                |
-| `cp [-r] <from> <to>`                         | Copies                                               |
-| `mv <from> <to>`                              | Moves or renames                                     |
-| `rm [-r] <path…>`                            | Moves to the Trash                                   |
-| `open <file>`                                 | Opens a file in a tab                                |
-| `run`                                         | Refreshes the live preview                           |
-| `clear`                                       | Clears the terminal                                  |
+In Code it works inside the open folder only: `/` is the project folder, `cd` with no folder goes back to it, and paths can't leave it. It goes through the same file access as the explorer. It isn't a server shell: nothing typed here runs on the server, and there are no network commands.
+
+Two commands are Code's own:
+
+| Command       | What it does               |
+| ------------- | -------------------------- |
+| `open <file>` | Opens a file in a tab      |
+| `run`         | Refreshes the live preview |
 
 ## To do: running PHP, Python and SQLite
 
