@@ -32,6 +32,8 @@ body { background: var(--surface); }
 .ck-tools .icon-btn { width: 36px; height: 34px; border-radius: var(--radius); }
 .ck-main:not(.editing) .edit-only { display: none; }
 .ck-sub { font-size: 12px; color: var(--muted); }
+/* what screen readers are told (say()): there for them, not seen */
+.ck-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* rows: quiet filled rows, no cards */
 .ck-list { display: flex; flex-direction: column; gap: 4px; }
@@ -147,6 +149,25 @@ body.sw-full .sw-time { font-size: clamp(64px, 14vw, 180px); }
 }
 .ck-zone:hover, .ck-zone:focus-visible { background: var(--nav-hover); outline: none; }
 .ck-zone-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* keep on top: one timer alone in a small window above the others (OS.win.compact); no Maximise there, so the top
+   strip leaves room for Minimise and Close only */
+body.ck-mini .ck-nav, body.ck-mini .ck-tools, body.ck-mini .ck-drag { display: none; }
+body.ck-mini .ck-main { padding: 0; overflow: hidden; }
+.mini { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; min-height: 0; padding: 0 16px 14px; }
+.mini-top { align-self: stretch; height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; margin: 0 -16px; padding: 0 92px 0 6px; }
+.mini-top .icon-btn { width: 32px; height: 30px; border-radius: var(--radius); color: var(--text-2); flex-shrink: 0; }
+.mini-name { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-time {
+  flex: 1 1 auto; display: flex; align-items: center; font-size: clamp(30px, min(17vw, 26vh), 120px); font-weight: 400;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; color: var(--text);
+}
+.mini.done .mini-time { color: var(--accent-ink); }
+.mini-bar { align-self: stretch; max-width: none; margin: 4px 0 12px; }
+.mini.on .mini-bar i { background: var(--accent); }
+.mini-btns { display: flex; gap: 16px; flex-shrink: 0; }
+.mini-btns .sw-btn { width: 44px; height: 44px; }
+.mini-btns .sw-btn svg { width: 18px; height: 18px; }
 
 /* combo box and its flyout (as Settings) */
 .combo {

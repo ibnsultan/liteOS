@@ -426,6 +426,9 @@
    * The one top bar used on every screen (setup, sign-in, lock, desktop).
    * o.launcher: brand opens the launcher · o.app: focused app name · o.menus: show app menus
    * o.desktop: show volume / search / quick-settings clock (signed-in desktop)
+   *
+   * On the desktop, the network and volume open Quick settings together; the date and time open the calendar, the
+   * bell the notifications; what is playing sits in the middle of the bar.
    */
   function topbarHtml(o) {
     o = o || {};
@@ -440,10 +443,9 @@
     }
     let right;
     if (o.desktop) {
-      // the network and volume open Quick settings together; the date and time open the calendar, the bell the
-      // notifications; what is playing sits in the middle of the bar
       right = trayGroup('tb-group') +
         '<button class="tb-icon" data-act="launcher" aria-label="Search" title="Search (Alt+Space)">' + ICON('search', 15) + '</button>' +
+        alarmButton() +
         '<button class="status' + (UI.pop === 'cal' ? ' open' : '') + '" data-act="cal" aria-label="Calendar"><span class="tb-date" data-clock="d"></span><span data-clock="t"></span></button>' +
         '<button class="tb-icon tb-bell' + (UI.pop === 'notes' ? ' open' : '') + '" data-act="notes" aria-label="Notifications" title="Notifications">' + ICON(set().dnd ? 'bellOff' : 'bell', 15) + '<span class="tb-badge" data-badge hidden></span></button>' +
         '<button class="tb-icon" data-act="power" aria-label="Power options" title="Power">' + ICON('power', 15) + '</button>';
@@ -455,6 +457,15 @@
   }
 
   /** The network and volume icons as one button that opens Quick settings (and what is playing). */
+  /**
+   * The next alarm within a day (reminders.js keeps it in window.LOS_nextAlarm), beside the clock: its icon and time,
+   * the name in the tooltip; a click opens Clock's Alarm page. Hidden when there is none (tickClock fills it in).
+   */
+  function alarmButton() {
+    return '<button class="tb-alarm" data-act="alarm" data-clock="al" hidden>' + window.LOS_sysIconImg('tray.alarm', 16) + '<span></span></button>';
+  }
+  window.addEventListener('los-next-alarm', () => tickClock(document));
+
   function trayGroup(cls) {
     return '<button class="' + cls + (UI.pop === 'qs' ? ' open' : '') + '" data-act="qs" aria-label="Quick settings" title="Quick settings">' +
       (devHas('network') && DEV.net ? netIcon(16) : '') + ICON(volIconName(), 16) + '</button>';
@@ -524,6 +535,18 @@
     const d = new Date();
     $$('[data-clock]', scope).forEach((n) => {
       const k = n.dataset.clock;
+      if (k === 'al') {
+        const a = window.LOS_nextAlarm;
+        n.hidden = !a;
+        if (!a) return;
+        const at = new Date(a.at);
+        const when = timeStr(at);
+        const label = 'Next alarm: ' + a.name + ', ' + (at.toDateString() === d.toDateString() ? '' : 'tomorrow at ') + when;
+        $('span', n).textContent = when;
+        n.title = label;
+        n.setAttribute('aria-label', label);
+        return;
+      }
       n.textContent = k === 't' ? timeStr(d) : k === 'd' ? dateStr(d) : k === 'dl' ? dateStr(d, true)
         : k === 'td' ? dateStr(d) + '  ' + timeStr(d) : k === 'ds' ? d.toLocaleDateString() : '';
     });
@@ -1323,6 +1346,7 @@
           '<img class="tile appicon" src="' + a.img + '" alt="" draggable="false"><span class="bar"></span></button>').join('') + '</div>' +
         '<button class="tb-scroll next" data-act="tb-next" aria-label="More apps" tabindex="-1">' + ICON('forward', 14) + '</button></div>' +
         '<div class="tray">' + trayGroup('tb-group tray-grp') +
+        alarmButton() +
         '<button class="clock' + (UI.pop === 'clock' ? ' open' : '') + '" data-act="clock" aria-label="Notifications and calendar"><b data-clock="t"></b><span data-clock="ds"></span><span class="tb-badge" data-badge hidden></span></button>' +
         '<button class="peek" data-act="peek" title="Show desktop" aria-label="Show desktop"></button></div></div>' +
         (s.autohide ? '<div class="dock-hotzone"></div>' : '');
@@ -1443,12 +1467,12 @@
   /**
    * Draws the open popup. Redrawing the one already on screen (a quick-settings toggle, the storage figure arriving)
    * must not replay its slide-in, or pressing a tile makes the panel blink: a redraw while it is still sliding in
-   * carries on from the same point, one after that has no animation. Focus stays on the same control.
+   * carries on from the same point, one after that has no animation. Focus stays on the same control. A stack of
+   * cards animates each card, not the stack (os.css), so the running animation is looked for inside it too.
    */
   function renderPop() {
     const pops = $('#pops', root);
     const prev = UI.pop && UI.drawnPop === UI.pop && pops ? pops.querySelector('.pop:not(.closing)') : null;
-    // a stack of cards animates each card, not the stack (os.css): look inside it too
     const running = prev && prev.getAnimations ? prev.getAnimations({ subtree: true }).find((x) => x.playState === 'running') : null;
     const elapsed = running ? Number(running.currentTime) || 0 : null;
     const act = prev && document.activeElement && pops.contains(document.activeElement) ? document.activeElement.dataset.act : null;
@@ -1467,11 +1491,13 @@
   /**
    * drawPop
    *
-   * A closing popup is removed when its animation ends, or after a moment when animations are off. The volume popup
-   * drops down from the top bar and rises from the taskbar's tray. The network popup shows the device's network, read
-   * only: joining and switching networks stay in LiteLink. The classic launcher is Windows 10 style: a rail, every app
-   * A to Z, then Popular and Recent; the right edge resizes it. In Quick settings, the device's Bluetooth tile
-   * (LiteLink only) turns it on and off, and its chevron opens its page in Settings.
+   * A closing popup is removed when its animation ends, or after a moment when animations are off. A popup redrawn in
+   * place is marked still (no second slide-in): it still slides away when it closes. The volume popup drops down from
+   * the top bar and rises from the taskbar's tray. The network popup shows the device's network, read only: joining
+   * and switching networks stay in LiteLink. The classic launcher is Windows 10 style: a rail, every app A to Z, then
+   * Popular and Recent; the right edge resizes it. In Quick settings, the device's Bluetooth tile (LiteLink only)
+   * turns it on and off, and its chevron opens its page in Settings; its media cards show only with the classic
+   * taskbar, as the top bar has its own chip.
    */
   function drawPop() {
     const pops = $('#pops', root);
@@ -1479,7 +1505,6 @@
     if (!UI.pop) {
       const open = pops.querySelector('.pop:not(.closing)');
       if (!open) { pops.innerHTML = ''; return; }
-      // a popup redrawn in place is marked still (no second slide-in): it still slides away when it closes
       open.classList.remove('still');
       [open].concat([...open.querySelectorAll('.pcard')]).forEach((x) => { x.style.animationDelay = ''; });
       open.classList.add('closing');
@@ -1555,7 +1580,7 @@
       const usage = UI.usage;
       const pct = usage ? Math.min(100, Math.round((usage.used / usage.quota) * 100)) : 0;
       pops.innerHTML = '<div class="pop stack qs-pop' + (popPosition('qs').includes('top:') ? ' from-top' : '') + '" style="' + popPosition('qs') + '" role="dialog" aria-label="Quick settings">' +
-        (s.taskbar === 'classic' ? mediaCards(true) : '') + '<div class="pcard qs w11">' + // the top bar has its own chip
+        (s.taskbar === 'classic' ? mediaCards(true) : '') + '<div class="pcard qs w11">' +
         '<div class="qgrid">' +
         qTile('q-theme', effectiveTheme() === 'dark', 'qs-dark', 'Dark mode') +
         qTile('q-night', s.nightLight, 'qs-night', 'Night light') +
@@ -1662,16 +1687,17 @@
       '<div class="cal-evs"><div class="cal-evh">' + esc(dayKey(sel) === dayKey(today) ? 'Today' : sel.toLocaleDateString(calLang, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' + evRows + '</div></div>';
   }
 
-  const MEDIA = new Map(); // window id -> what it plays
+  /** Window id -> what it plays. */
+  const MEDIA = new Map();
   let mediaQueued = 0;
   const mediaList = () => [...MEDIA.values()].filter((m) => wins.has(m.winId)).sort((a, b) => (b.playing - a.playing) || (b.at - a.at));
+  /** One plays at a time: when a window starts playing, the others pause. */
   function mediaReport(winId, info, ctl) {
     const old = MEDIA.get(winId);
     if (!info) { if (old) { MEDIA.delete(winId); mediaChanged(); } return; }
     const m = Object.assign(old || { winId, at: Date.now() }, info, { ctl });
     if (info.playing && !(old && old.playing)) {
       m.at = Date.now();
-      // one plays at a time: the others pause
       MEDIA.forEach((o) => { if (o !== m && o.playing && o.ctl) { try { o.ctl.pause(); } catch (e) { /* its page has gone */ } } });
     }
     MEDIA.set(winId, m);
@@ -1708,7 +1734,8 @@
   /**
    * A title longer than its room goes round like a ticker: it runs left all the way through (a second copy follows
    * it, so it never shows an empty gap), stops at the start for 3 seconds, and goes again. Reduced motion keeps it
-   * still, cut short with an ellipsis.
+   * still, cut short with an ellipsis. The title's whole width is measured on the track (the track clips it), and it
+   * runs at 32 px a second.
    */
   function marquee(c) {
     const btn = c.querySelector('.tbm-title');
@@ -1720,13 +1747,13 @@
     btn.classList.remove('rolling');
     if (set().reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const room = btn.clientWidth - 16;
-    const w = track.scrollWidth; // the whole title's width (the track clips it)
+    const w = track.scrollWidth;
     if (room <= 0 || w <= room) return;
     const gap = 40;
     const dist = w + gap;
     track.insertAdjacentHTML('beforeend', '<span class="tbm-gap" style="width:' + gap + 'px"></span>' + t.outerHTML);
     btn.classList.add('rolling');
-    const run = (dist / 32) * 1000; // 32 px a second
+    const run = (dist / 32) * 1000;
     const hold = 3000;
     track.animate([
       { transform: 'translateX(0)', offset: 0 },
@@ -1737,12 +1764,12 @@
   window.addEventListener('resize', () => fitChip());
   const mediaTitle = (m) => { const w = wins.get(m.winId); return m.title || (w ? w.title.replace(/ \u2014 .*$/, '') : '') || 'Playing'; };
   const mediaArt = (m, size) => { const w = wins.get(m.winId); const src = m.artwork || (w ? w.app.img : ''); return src ? '<img src="' + esc(src) + '" alt="" width="' + size + '" height="' + size + '" draggable="false">' : ''; };
+  /** The top bar's media chip: play or pause first (no app icon), then the title, then previous and next. */
   function mediaChip() {
     const list = mediaList();
     const m = list[0];
     if (!m) return '';
     const b = (act, icon, label) => '<button class="tbm-b" data-act="' + act + '" data-win="' + m.winId + '" aria-label="' + label + '" title="' + label + '">' + ICON(icon, 14) + '</button>';
-    // play or pause first (no app icon), then the title, then previous and next
     return b('m-toggle', m.playing ? 'pause' : 'play', m.playing ? 'Pause' : 'Play') + '<button class="tbm-title" data-act="media" title="' + esc(mediaTitle(m)) + '"><span class="tbm-track"><span class="tbm-t">' + esc(mediaTitle(m)) + '</span></span></button>' +
       (m.canPrev ? b('m-prev', 'prev', 'Previous') : '') + (m.canNext ? b('m-next', 'next', 'Next') : '') +
       (list.length > 1 ? '<button class="tbm-more" data-act="media" title="Everything playing">+' + (list.length - 1) + '</button>' : '');
@@ -1842,6 +1869,7 @@
    */
   function snapWin(w, zone, opts) {
     hideSnapAssist();
+    if (w.compact) return;
     if (zone === 'max') { untile(w); if (!w.max) toggleMax(w); return; }
     if (w.max) toggleMax(w);
     if (w.min) { w.min = false; w.el.classList.remove('min'); }
@@ -1955,7 +1983,7 @@
         w.rect.x = Math.round(x - offX);
         w.rect.y = Math.round(Math.max(a.y, Math.min(y - offY, a.y + a.h - 40)));
         applyRect(w);
-        zone = zoneAt(x, y);
+        zone = w.compact ? null : zoneAt(x, y);
         if (zone && !ghost) { ghost = document.createElement('div'); ghost.className = 'snap-ghost'; $('.windows', root).appendChild(ghost); }
         if (!zone && ghost) { ghost.remove(); ghost = null; }
         if (ghost) {
@@ -2434,6 +2462,7 @@
     if (focusedId && focusedId !== w.id) snapLater(wins.get(focusedId));
     w.el.style.zIndex = String(++zTop);
     if (w.blocker) w.blocker.box.style.zIndex = String(++zTop);
+    wins.forEach((x) => { if (x.compact && x !== w && !x.min) x.el.style.zIndex = String(++zTop); });
     w.lastFocus = Date.now();
     focusedId = w.id;
     wins.forEach((x) => x.el.classList.toggle('focused', x === w));
@@ -2443,7 +2472,8 @@
 
   function focusTopmost() {
     let best = null;
-    wins.forEach((x) => { if (!x.min && (!best || +x.el.style.zIndex > +best.el.style.zIndex)) best = x; });
+    const rank = (x) => +x.el.style.zIndex - (x.compact ? 1e9 : 0);
+    wins.forEach((x) => { if (!x.min && (!best || rank(x) > rank(best))) best = x; });
     if (best) focus(best); else { focusedId = null; wins.forEach((x) => x.el.classList.remove('focused')); renderBars(); }
   }
 
@@ -2471,7 +2501,43 @@
   }
 
   /** Maximise or restore a window; maximising takes it out of the group. */
+  /** The smallest size a window may be resized to: the app's, or the compact view's while compact. */
+  const minOf = (w) => (w.compact ? w.compact.min : w.app.minSize || [360, 240]);
+
+  /**
+   * compactWin
+   *
+   * Compact view (OS.win.compact): the window becomes small and stays above the other windows, like Windows' compact
+   * overlay, for a timer or a calculator kept in sight. It starts at the top right of the work area, can be moved and
+   * resized but not maximised or snapped, and has no Maximise button. Turned off, it goes back to where it was.
+   */
+  function compactWin(w, on, width, height) {
+    if (!!w.compact === !!on) return;
+    const fit = (v, d, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || d)));
+    if (on) {
+      if (w.max) toggleMax(w);
+      untile(w);
+      const a = workArea();
+      const cw = fit(width, 320, 200, Math.min(560, a.w));
+      const ch = fit(height, 200, 120, Math.min(480, a.h));
+      w.compact = { back: Object.assign({}, w.rect), min: [Math.min(cw, 220), Math.min(ch, 130)] };
+      w.rect = { x: a.x + a.w - cw - 16, y: a.y + 16, w: cw, h: ch };
+      w.el.classList.add('compact');
+    } else {
+      w.rect = clampRect(Object.assign({}, w.compact.back));
+      w.compact = null;
+      w.el.classList.remove('compact');
+    }
+    const mn = minOf(w);
+    w.el.style.minWidth = mn[0] + 'px';
+    w.el.style.minHeight = mn[1] + 'px';
+    applyRect(w);
+    focus(w);
+    w.el.style.zIndex = String(++zTop);
+  }
+
   function toggleMax(w) {
+    if (w.compact) return;
     if (!w.max && w.tile) untile(w);
     if (w.max) { w.max = false; w.el.classList.remove('max'); }
     else { w.max = true; w.el.classList.add('max'); }
@@ -2549,8 +2615,7 @@
     const start = Object.assign({}, w.rect);
     const sx = e.clientX;
     const sy = e.clientY;
-    const minW = (w.app.minSize || [360, 240])[0];
-    const minH = (w.app.minSize || [360, 240])[1];
+    const [minW, minH] = minOf(w);
     const a = workArea();
     root.classList.add('dragging');
     if (w.tile) { tileResize(w, handle, dir); return; }
@@ -2667,7 +2732,7 @@
       v: 1, user: S.user.username, at: Date.now(),
       tiles: { x: T.x, l: T.l.r, r: T.r.r },
       focused: list.findIndex((w) => w.id === focusedId),
-      wins: list.map((w) => ({ app: w.app.id, args: w.args || {}, title: w.title, rect: w.rect, max: w.max, min: w.min, tile: w.tile, keep: keepOf(w) })),
+      wins: list.map((w) => ({ app: w.app.id, args: w.args || {}, title: w.title, rect: w.compact ? w.compact.back : w.rect, max: w.max, min: w.min, tile: w.tile, keep: keepOf(w) })),
     };
     try { if (rec.wins.length) sessionStorage.setItem(DESK_KEY, JSON.stringify(rec)); else sessionStorage.removeItem(DESK_KEY); } catch (e) { /* storage full or blocked */ }
   }
@@ -3161,7 +3226,8 @@
    * An image may be a path on the user's drive; a broken one hides the image area. Every notification has a title and
    * a description, like a native toast. No status icons. A preview fills the top edge to edge, above the app's name,
    * as a native toast's hero image. One with buttons (or an error) stays longer, for time to reach a button. With more
-   * than four, the oldest goes (never an alarm still ringing).
+   * than four, the oldest goes (never an alarm still ringing). Every notification is kept in the history (under the
+   * clock, or the bell), shown or not.
    */
   function notify(message, opts) {
     opts = opts || {};
@@ -3177,7 +3243,6 @@
     if (img && !/^(https?:|data:image\/|blob:|assets\/)/i.test(img)) img = '';
     const title = opts.title || ({ success: 'Done', error: 'Something went wrong' })[type] || 'Notification';
     message = message == null ? '' : String(message);
-    // every notification is kept in the history (under the clock, or the bell), shown or not
     const firstAction = Array.isArray(opts.actions) ? opts.actions.find((a) => a && typeof a.action === 'function') : null;
     keepNote({
       app: app ? app.id : null, name: srcName, icon: srcIcon, title, message, type,
@@ -4158,6 +4223,7 @@
       case 'cal': togglePop('cal'); break;
       case 'notes': togglePop('notes'); break;
       case 'clock': togglePop('clock'); break;
+      case 'alarm': openApp('clock', { view: 'alarms' }); break;
       case 'media': if (UI.pop !== 'media') togglePop('media'); break;
       case 'n-open': { const n = NOTES.find((x) => x.id === +t.dataset.id); closePops(); if (n && n.open) { try { n.open(); } catch (err) { console.error(err); } } break; }
       case 'n-x': { const k = NOTES.findIndex((x) => x.id === +t.dataset.id); if (k >= 0) NOTES.splice(k, 1); noteBadge(); renderPop(); break; }
@@ -4640,6 +4706,9 @@
         d.s.end();
       },
       toggleMax(id) { const w = wins.get(id); if (w) toggleMax(w); },
+      /** Compact view: small and above the other windows (width and height of the compact window), or back. */
+      compact(id, on, width, height) { const w = wins.get(id); if (w) compactWin(w, !!on, width, height); },
+      isCompact(id) { const w = wins.get(id); return !!(w && w.compact); },
       /**
        * The app asks for another size (Screenshot's settings need more room): kept from its top left, inside the
        * screen, never below its smallest. A maximised or snapped window stays as it is.
@@ -4647,7 +4716,7 @@
       resize(id, width, height) {
         const w = wins.get(id);
         if (!w || w.max || w.tile) return;
-        const mn = w.app.minSize || [360, 240];
+        const mn = minOf(w);
         const a = workArea();
         const r = Object.assign({}, w.rect, { w: Math.max(mn[0], Math.round(+width || w.rect.w)), h: Math.max(mn[1], Math.round(+height || w.rect.h)) });
         r.w = Math.min(r.w, a.w);

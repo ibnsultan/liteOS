@@ -314,6 +314,14 @@
      */
     loading(text, progress) { if (host && winId && host.win.loading) host.win.loading(winId, text, progress); },
     loaded() { if (host && winId && host.win.loaded) host.win.loaded(winId); },
+    /**
+     * Compact view: the window becomes small and stays above the other windows (a timer kept in sight), at the top
+     * right of the screen; it can be moved and resized but not maximised. compact(false) puts it back as it was.
+     *   OS.win.compact(true, { width: 320, height: 200 })   OS.win.compact(false)
+     */
+    compact(on, size) { if (host && winId && host.win.compact) host.win.compact(winId, !!on, size && size.width, size && size.height); },
+    /** Whether the window is in compact view. */
+    get isCompact() { return !!(host && winId && host.win.isCompact && host.win.isCompact(winId)); },
     /** Ask for another window size in pixels (kept from its top left; a maximised or snapped window stays). */
     resize(width, height) { if (host && winId && host.win.resize) host.win.resize(winId, width, height); },
     /** A single-window app opened again with arguments (a file): fn(args) gets them instead of the page reloading. */

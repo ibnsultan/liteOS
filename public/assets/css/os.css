@@ -40,6 +40,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .topbar .spacer { flex: 1; }
 .topbar .status { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 10px; border-radius: var(--radius-l); border: none; background: none; cursor: pointer; font-weight: 500; font-variant-numeric: tabular-nums; }
 .topbar .status:hover, .topbar .status.open { background: var(--hover); }
+/** The next alarm beside the clock (alarmButton). */
+.tb-alarm { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-l); border: none; background: none; color: inherit; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
+.tb-alarm[hidden] { display: none; }
+.tb-alarm:hover { background: var(--hover); }
+.topbar .tb-alarm { height: 26px; font-weight: 500; }
+.taskbar .tb-alarm { height: 40px; font-size: var(--fs-s); }
 
 /* ------------------------------------------------------------ floating dock */
 .dock-wrap { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; z-index: 600; pointer-events: none; transition: transform var(--dur-slow) var(--ease); }
@@ -282,6 +288,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .rz.se { right: -3px; bottom: -3px; width: 12px; height: 12px; cursor: nwse-resize; }
 .rz.sw { left: -3px; bottom: -3px; width: 12px; height: 12px; cursor: nesw-resize; }
 .win.max .rz { display: none; }
+/** Compact view (OS.win.compact): no Maximise, as it can't be maximised. */
+.win.compact [data-w="max"] { display: none; }
 /* snapped windows: only the edges shared with the rest of the group can be dragged (os.js tileResize) */
 .win.tiled { border-radius: 0; box-shadow: 0 0 0 1px var(--line); }
 .win.tiled .rz { display: none; }

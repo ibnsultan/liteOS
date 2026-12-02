@@ -15,6 +15,7 @@
       <div class="ck-drag" id="tbRight" aria-hidden="true"></div>
       <main class="ck-main" id="main"></main>
       <div class="ck-tools" id="tools" role="toolbar" aria-label="Manage"></div>
+      <div class="ck-say" id="say" aria-live="polite" aria-atomic="true"></div>
     </div>
   </div>
 </div>

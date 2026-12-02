@@ -1,26 +1,34 @@
 /*
- * LiteOS reminders service, loaded by the desktop after os.js: rings Clock's alarms and timers while LiteOS is open,
- * whether or not the Clock window is. It reads what Clock keeps on the drive:
- *
- *   /.apps/clock/alarms.json  [{ id, time: "07:30", name, days: [0-6] (0 = Sunday; none: once), at (once: the time it
- *                                rings, ms), sound, snooze (minutes), on }]
- *   /.apps/clock/timers.json  [{ id, name, ms, state: 'idle' | 'running' | 'paused', endsAt (running), left (paused) }]
- *
- * Clock tells it about changes over the BroadcastChannel "liteos.clock"; it also reads the files again every few
- * minutes (changes made on another computer). It never writes them: a once alarm that has rung, or a timer that has
- * finished, is worked out from the time by Clock itself. Snoozes and what has rung are kept in this browser
- * (localStorage), with the last time it looked, so alarms and timers that came due while LiteOS was closed are
- * reported as missed when it opens again (up to a day back).
- *
- * Ringing is an urgent notification (shown through Do not disturb, kept until Snooze or Dismiss) with the alarm's
- * sound from sounds.js at the system volume, giving up after a minute.
- *
- * Calendar's reminders ring here too: the events of every calendar in /Calendar (read with LOS_ics, ics.js), each
- * reminder at its minutes before the event (repeats included). Once a minute it works out the reminders due in the
- * next quarter hour, and the tick rings those whose time has come (urgent, a short chime, Snooze for five minutes and
- * Open, which shows the day in Calendar). Calendar tells it about changes over "liteos.calendar". Reminders that came
- * due while LiteOS was closed (up to a day back) are told as one notification.
- */
+|--------------------------------------------------------------------------
+| Reminders service
+|--------------------------------------------------------------------------
+|
+| LiteOS reminders service, loaded by the desktop after os.js: rings Clock's alarms and timers while LiteOS is open,
+| whether or not the Clock window is. It reads what Clock keeps on the drive:
+|
+|   /.apps/clock/alarms.json  [{ id, time: "07:30", name, days: [0-6] (0 = Sunday; none: once), at (once: the time it
+|                                rings, ms), sound, snooze (minutes), on }]
+|   /.apps/clock/timers.json  [{ id, name, ms, state: 'idle' | 'running' | 'paused', endsAt (running), left (paused) }]
+|
+| Clock tells it about changes over the BroadcastChannel "liteos.clock"; it also reads the files again every few
+| minutes (changes made on another computer). It never writes them: a once alarm that has rung, or a timer that has
+| finished, is worked out from the time by Clock itself. Snoozes and what has rung are kept in this browser
+| (localStorage), with the last time it looked, so alarms and timers that came due while LiteOS was closed are
+| reported as missed when it opens again (up to a day back).
+|
+| Ringing is an urgent notification (shown through Do not disturb, kept until Snooze or Dismiss) with the alarm's
+| sound from sounds.js at the system volume, giving up after a minute.
+|
+| Calendar's reminders ring here too: the events of every calendar in /Calendar (read with LOS_ics, ics.js), each
+| reminder at its minutes before the event (repeats included). Once a minute it works out the reminders due in the
+| next quarter hour, and the tick rings those whose time has come (urgent, a short chime, Snooze for five minutes and
+| Open, which shows the day in Calendar). Calendar tells it about changes over "liteos.calendar". Reminders that came
+| due while LiteOS was closed (up to a day back) are told as one notification.
+|
+| The next alarm within a day (a snoozed one included) is shown beside the clock in the top bar: it is kept in
+| window.LOS_nextAlarm ({ at, name } or null) and the event "los-next-alarm" tells the desktop when it changes.
+|
+*/
 (function () {
   'use strict';
 
@@ -30,15 +38,18 @@
   const ALARMS = '/.apps/clock/alarms.json';
   const TIMERS = '/.apps/clock/timers.json';
   const RELOAD = 5 * 60 * 1000;
-  const LATE = 90 * 1000; // past this, a reminder is "missed" rather than rung
+  /** Past this, a reminder is "missed" rather than rung. */
+  const LATE = 90 * 1000;
   const DAY = 86400000;
 
   let alarms = [];
   let timers = [];
   let user = null;
-  let last = 0; // the last moment checked
+  /** The last moment checked. */
+  let last = 0;
   let started = false;
-  const ringing = new Map(); // key → close()
+  /** Key → close(). */
+  const ringing = new Map();
   /** Calendar: every calendar's events, the reminders due soon, and the time that list reaches. */
   let calEvents = [];
   let calQueue = [];
@@ -62,6 +73,7 @@
     [alarms, timers] = await Promise.all([read(ALARMS), read(TIMERS)]);
     await loadCalendars();
   }
+  /** Reads every calendar's events; the reminders due soon are worked out again on the next tick. */
   async function loadCalendars() {
     if (!window.LOS_ics) return;
     const all = [];
@@ -75,10 +87,14 @@
       }
     } catch (e) { /* no /Calendar */ }
     calEvents = all;
-    calUntil = 0; // worked out again on the next tick
+    calUntil = 0;
   }
 
-  // ------------------------------------------------------------------ when things ring
+  /*
+  |--------------------------------------------------------------------------
+  | When things ring
+  |--------------------------------------------------------------------------
+  */
   /** The times an alarm rings between two moments (ms), for repeating and once alarms. */
   function occurrences(a, from, to) {
     if (!a || !a.on) return [];
@@ -140,8 +156,10 @@
   function timerKey(t) { return t.id + '@' + t.endsAt; }
 
   /*
-   * Calendar reminders
-   */
+  |--------------------------------------------------------------------------
+  | Calendar reminders
+  |--------------------------------------------------------------------------
+  */
   const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   /** "In 15 minutes, 09:00 to 10:00, Room 4" (or Now, Tomorrow, or a date for one days away). */
   function eventText(o, now) {
@@ -198,18 +216,39 @@
     }
   }
 
-  // ------------------------------------------------------------------ the tick
+  /** The next alarm in the coming day, snoozes included, for the top bar's clock; the desktop is told on a change. */
+  function publishNext(now, snoozes) {
+    let best = null;
+    const consider = (at, name) => { if (!best || at < best.at) best = { at, name }; };
+    alarms.forEach((a) => occurrences(a, now, now + DAY).forEach((t) => consider(t, a.name || 'Alarm')));
+    snoozes.forEach((s) => { const a = alarms.find((x) => x.id === s.id); if (a && s.at > now && s.at <= now + DAY) consider(s.at, (a.name || 'Alarm') + ' (snoozed)'); });
+    const was = window.LOS_nextAlarm || null;
+    if ((was && was.at) === (best && best.at) && (was && was.name) === (best && best.name)) return;
+    window.LOS_nextAlarm = best;
+    window.dispatchEvent(new CustomEvent('los-next-alarm'));
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | The tick
+  |--------------------------------------------------------------------------
+  */
+
+  /**
+   * tick
+   *
+   * Rings, in turn, the alarms, the snoozed alarms and the timers that came due since the last moment checked, then
+   * the calendar's reminders.
+   */
   function tick() {
     const now = Date.now();
     const from = last || now;
-    // alarms
     alarms.forEach((a) => {
       occurrences(a, from, now).forEach((t) => {
         if (now - t > LATE) missed('Missed alarm', (a.name || 'Alarm') + ' at ' + timeText(t));
         else ringAlarm(a, t, false);
       });
     });
-    // snoozed alarms
     const snoozes = store.get('snoozes', []);
     const keep = [];
     snoozes.forEach((s) => {
@@ -220,7 +259,6 @@
       else ringAlarm(a, s.at, true);
     });
     if (keep.length !== snoozes.length) store.set('snoozes', keep);
-    // timers
     const rung = store.get('rung', []);
     let changed = false;
     timers.forEach((t) => {
@@ -235,17 +273,28 @@
     });
     if (changed) store.set('rung', rung.slice(-100));
     calTick(from, now);
+    publishNext(now, store.get('snoozes', []));
     last = now;
     if (!tick.saved || now - tick.saved > 10000) { store.set('last', now); tick.saved = now; }
   }
 
-  // ------------------------------------------------------------------ start
+  /*
+  |--------------------------------------------------------------------------
+  | Start
+  |--------------------------------------------------------------------------
+  */
+
+  /**
+   * start
+   *
+   * The first tick catches up on what came due while LiteOS was closed, up to a day back. Clock can also dismiss a
+   * timer or alarm that is ringing (its own Stop button).
+   */
   async function start() {
     if (started) return;
     started = true;
     user = H.state.user;
     await load();
-    // what came due while LiteOS was closed, up to a day back
     const before = store.get('last', 0);
     last = before && Date.now() - before < DAY ? before : Date.now();
     tick();
@@ -257,7 +306,6 @@
       ch.onmessage = (e) => {
         const m = e.data || {};
         if (m.type === 'changed') load();
-        // Clock dismissed a timer or alarm that is ringing (its own Stop button)
         if (m.type === 'stop' && ringing.has(m.id)) ringing.get(m.id)();
       };
       const cal = new BroadcastChannel('liteos.calendar');
@@ -265,7 +313,7 @@
     } catch (e) { /* no BroadcastChannel: the five-minute reload still picks changes up */ }
   }
 
-  // the desktop signs in first: wait for a user
+  /** The desktop signs in first: wait for a user. */
   (function wait() {
     if (H.state && H.state.user) start();
     else setTimeout(wait, 1000);
