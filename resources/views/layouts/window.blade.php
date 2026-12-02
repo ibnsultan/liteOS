@@ -1,5 +1,5 @@
 {{-- An app window's page (App\View\Components\WindowLayout): the shared app look, the app's styles, the config, the
-     icon set, the registry and the SDK, then the app's own scripts. The app's markup is the slot. --}}
+     icon set, the registry and the SDK, then the scripts apps share (assets/js) and the app's own. The app's markup is the slot. --}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -27,6 +27,9 @@
 <script src="@versioned('assets/js/sdk.js')"></script>
 @foreach (array_filter($vendor, fn ($f) => str_ends_with($f, '.js')) as $library)
 <script src="@versioned('assets/vendor/'.$library)"></script>
+@endforeach
+@foreach ($shared as $script)
+<script src="@versioned('assets/js/'.$script)"></script>
 @endforeach
 @foreach ($scripts as $script)
 <script src="@versioned('assets/apps/'.$app.'/'.$script)"></script>

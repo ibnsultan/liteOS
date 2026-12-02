@@ -1,0 +1,31 @@
+{
+  "id": "terminal",
+  "name": "Terminal",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Commands for the files on your drive, in tabs.",
+  "author": "LiteOS",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "terminal",
+  "colors": [
+    "#3B4250",
+    "#252A33"
+  ],
+  "opens": [],
+  "window": {
+    "size": [
+      820,
+      520
+    ],
+    "minSize": [
+      420,
+      260
+    ],
+    "chrome": "custom",
+    "material": "mica",
+    "single": true
+  },
+  "permissions": []
+}

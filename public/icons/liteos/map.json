@@ -37,6 +37,7 @@
     "app.screenshot": "apps/liteos-screenshot",
     "app.calendar": "apps/calendar",
     "app.charmap": "apps/accessories-character-map",
+    "app.terminal": "apps/utilities-terminal",
     "app.generic": "apps/applications-system",
 
     "shell.launcher": "apps/view-app-grid",

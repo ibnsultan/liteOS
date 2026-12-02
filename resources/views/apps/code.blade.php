@@ -1,7 +1,8 @@
 {{-- Code: the app window's page (AppsController). The app is built in liteapps/code and installed into
      public/assets/apps/code/ (npm run install:liteos there): CodeMirror, the Markdown renderer, the terminal, the app.
      Its window draws its own title row (chrome "custom"); the shell's window buttons sit over the right end of it. --}}
-<x-layout-window app="code" title="Code" :styles="['code.css']" :scripts="['codemirror.js', 'markdown.js', 'terminal.js', 'app.js']">
+<x-layout-window app="code" title="Code" :styles="['code.css']" :shared="['shell/commands.js', 'shell/shell.js']" :scripts="['codemirror.js', 'markdown.js', 'terminal.js', 'app.js']">
+<script src="@versioned('assets/apps/archives/zip.js')"></script>
 <div class="app code-app">
   <header class="titlebar" id="titlebar">
     <span class="tb-icon" id="tbIcon" aria-hidden="true"></span>

@@ -100,7 +100,7 @@ class UserSettings
             'muted' => false,
             'textSize' => 'default',
             'clock24' => true,
-            'pinned' => ['files', 'settings', 'browser'],
+            'pinned' => ['files', 'settings', 'browser', 'terminal'],
             'desktopIcons' => ['files', 'trash'],
             'deskIcons' => true,
             'deskIconSize' => 'medium',

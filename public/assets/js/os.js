@@ -31,7 +31,7 @@
   const DEFAULTS = {
     theme: 'light', accent: '#2F6FD6', wallpaper: 'siamese', wallpaperFit: 'cover', taskbar: 'floating', align: 'center',
     iconSize: 'medium', autohide: false, labels: false, topbar: true, magnify: true, transparency: true, nightLight: false,
-    dnd: false, textSize: 'default', clock24: true, pinned: ['files', 'settings', 'browser'], desktopIcons: ['files', 'trash'],
+    dnd: false, textSize: 'default', clock24: true, pinned: ['files', 'settings', 'browser', 'terminal'], desktopIcons: ['files', 'trash'],
     deskIcons: true, deskIconSize: 'medium', deskSort: 'name', deskLayout: {},
     quickAccess: ['/Desktop', '/Downloads', '/Documents', '/Pictures', '/Music', '/Videos'],
     launcherWidth: 0, appUsage: {},
@@ -850,6 +850,7 @@
       { label: 'Taskbar settings', icon: 'taskbar', action: () => openApp('settings', { section: 'taskbar' }) },
       'sep',
       { label: 'Open Desktop folder', icon: 'folder', action: () => openApp('files', { path: '/Desktop' }) },
+      ...(window.LOS_app('terminal') ? [{ label: 'Open in Terminal', icon: 'terminal', action: () => openApp('terminal', { path: '/Desktop' }) }] : []),
     ], at);
   }
 
@@ -1204,6 +1205,7 @@
     showMenu([
       { label: 'Open', icon: 'forward', action: () => openDeskIcon(btn) },
       ...(window.LOS_opensWithCode(path, btn.dataset.type === 'dir') ? [{ label: 'Open with Code', icon: 'code', action: () => openApp('code', btn.dataset.type === 'dir' ? { folder: path } : { path }) }] : []),
+      ...(btn.dataset.type === 'dir' && window.LOS_app('terminal') ? [{ label: 'Open in Terminal', icon: 'terminal', action: () => openApp('terminal', { path }) }] : []),
       { label: 'Show in Files', icon: 'folder', action: () => openApp('files', { path: '/Desktop', select: path }) },
       'sep',
       ...(btn.dataset.type !== 'dir' && /\.(zip|tar|tgz|gz|7z|rar)$/i.test(path) ? [

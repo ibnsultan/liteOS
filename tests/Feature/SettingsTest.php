@@ -41,7 +41,7 @@ class SettingsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('result.theme', 'light')
             ->assertJsonPath('result.taskbar', 'floating')
-            ->assertJsonPath('result.pinned', ['files', 'settings', 'browser']);
+            ->assertJsonPath('result.pinned', ['files', 'settings', 'browser', 'terminal']);
     }
 
     public function test_each_user_keeps_their_own_settings(): void

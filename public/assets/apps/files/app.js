@@ -442,6 +442,7 @@ LiteOS.ready((OS) => {
       'sep',
       { label: 'Refresh', icon: 'reload', key: 'F5', action: refresh },
       { label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: st.path }) },
+      ...(isFolder() ? termItem(st.path) : []),
       ...(isFolder() ? [{ label: 'Open with Code', icon: 'code', action: () => OS.open('code', { folder: st.path }) }] : []),
     ], at);
   }
@@ -942,7 +943,7 @@ LiteOS.ready((OS) => {
     const items = [{ label: 'Open', icon: 'forward', key: 'Enter', action: () => selEntries().forEach(openEntry) }];
     if (e.type === 'file' && !multi) items.push({ label: 'Open with…', icon: 'apps', action: () => openWithMenu(e, at) });
     if (e.pin) { folderMenu(e.path, at); return; }
-    if (e.type === 'dir' && !multi) items.push({ label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) }, pinItem(e.path));
+    if (e.type === 'dir' && !multi) items.push({ label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) }, ...termItem(e.path), pinItem(e.path));
     if (!multi && window.LOS_opensWithCode(e.name, e.type === 'dir')) items.push({ label: 'Open with Code', icon: 'code', action: () => OS.open('code', e.type === 'dir' ? { folder: e.path } : { path: e.path }) });
     if (e.type === 'file' && !multi && ['zip', 'tar', 'tgz', 'gz', '7z', 'rar'].includes(e.ext)) {
       items.push({ label: 'Extract Here', icon: 'archive', action: () => OS.open('archives', { path: e.path, extract: 'here' }) },
@@ -966,7 +967,7 @@ LiteOS.ready((OS) => {
     const multi = st.sel.size > 1;
     const paths = () => [...st.sel].filter(isOther);
     const items = [{ label: 'Open', icon: 'forward', key: 'Enter', action: () => selEntries().forEach(openEntry) }];
-    if (e.type === 'dir' && !multi) items.push({ label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) });
+    if (e.type === 'dir' && !multi) items.push({ label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) }, ...termItem(e.path));
     items.push('sep',
       { label: 'Copy', icon: 'copy', key: 'Ctrl+C', action: () => { clip.set({ mode: 'copy', paths: paths() }); render(); } },
       { label: 'Copy to My drive…', icon: 'folder', action: async () => {
@@ -994,6 +995,8 @@ LiteOS.ready((OS) => {
     OS.menu(items, at);
   }
 
+  /** Open in Terminal: a tab in that folder (not for a USB drive's folders, which the shell can't reach). */
+  const termItem = (p) => (window.LOS_app && window.LOS_app('terminal') && !isUsb(p) && (!isOther(p) || mayOpenOthers()) ? [{ label: 'Open in Terminal', icon: 'terminal', action: () => OS.open('terminal', { path: p }) }] : []);
   function pinItem(p) {
     return isPinned(p) ? { label: 'Unpin from Quick access', icon: 'unpin', action: () => setPinned(p, false) } : { label: 'Pin to Quick access', icon: 'pin', action: () => setPinned(p, true) };
   }
@@ -1002,7 +1005,7 @@ LiteOS.ready((OS) => {
    * never a USB drive's folder.
    */
   function folderMenu(p, at) {
-    const items = [{ label: 'Open', icon: 'open', action: () => go(p) }, { label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: p }) }];
+    const items = [{ label: 'Open', icon: 'open', action: () => go(p) }, { label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: p }) }, ...termItem(p)];
     if (p !== '/' && !isUsb(p)) items.push('sep', pinItem(p));
     OS.menu(items, at);
   }
@@ -1079,6 +1082,7 @@ LiteOS.ready((OS) => {
       OS.menu([
         { label: 'Open', icon: 'open', key: 'Enter', action: () => go(e.path) },
         { label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) },
+        ...termItem(e.path),
       ], at);
       return;
     }
@@ -1136,7 +1140,7 @@ LiteOS.ready((OS) => {
       'sep',
       { label: 'New', icon: 'plus', items: newItems() },
       ...(LL ? [] : [{ label: 'Upload files', icon: 'upload', action: () => $('#upload').click() }]),
-    ].concat(window.LOS_opensWithCode(st.path, true) ? ['sep', { label: 'Open with Code', icon: 'code', action: () => OS.open('code', { folder: st.path }) }] : []), at);
+    ].concat(['sep'], termItem(st.path), window.LOS_opensWithCode(st.path, true) ? [{ label: 'Open with Code', icon: 'code', action: () => OS.open('code', { folder: st.path }) }] : []), at);
   }
 
   /*

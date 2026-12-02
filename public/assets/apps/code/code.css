@@ -239,12 +239,20 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 #outLog .con-line { border-bottom: none; }
 .con-line .rep { flex-shrink: 0; align-self: flex-start; min-width: 22px; padding: 0 6px; border-radius: var(--radius-l); background: var(--surface-3); color: var(--muted); font-size: 11px; text-align: center; }
 .prompt-row { flex-shrink: 0; display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px 7px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px; line-height: 19px; }
-.prompt { color: var(--accent-ink); white-space: nowrap; flex-shrink: 0; }
+.prompt, .term-ps { color: var(--accent-ink); white-space: nowrap; flex-shrink: 0; }
 .prompt-row input, .prompt-row textarea { flex: 1 1 auto; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font: inherit; line-height: inherit; padding: 0; resize: none; height: 19px; }
 .term-line { white-space: pre-wrap; word-break: break-word; }
 .term-line.cmd { color: var(--text-2); margin-top: 4px; }
 .term-line.err { color: var(--danger-ink); }
-.term-line.dir { color: var(--accent-ink); }
+/* diff: lines taken out and put in */
+.term-line.del { color: #B42318; }
+.term-line.add { color: #2B7A4B; }
+:root[data-theme="dark"] .term-line.del { color: #F59A8E; }
+:root[data-theme="dark"] .term-line.add { color: #7CCB98; }
+.term-line.dir, .term-line .dir { color: var(--accent-ink); }
+/* files in a listing: green, a shade per theme; folders take the accent */
+.term-line.file, .term-line .file { color: #2B7A4B; }
+:root[data-theme="dark"] .term-line.file, :root[data-theme="dark"] .term-line .file { color: #7CCB98; }
 .term-line.sys { color: var(--muted); }
 .prob-list { flex: 1 1 auto; overflow: auto; padding: 4px 0; font-size: 12px; }
 .pr-item { display: flex; align-items: baseline; gap: 10px; padding: 3px 12px 3px 32px; cursor: default; }
