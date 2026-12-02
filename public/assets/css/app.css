@@ -16,6 +16,10 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); }
 [hidden] { display: none !important; }
+/* Selection: nothing in an app selects unless it's typed into (fields, text areas, editable text) or marked .selectable
+   (a terminal's output, a document's text, a value to copy). An app opts more in on the element itself. */
+html { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable]:not([contenteditable="false"]), .selectable { -webkit-user-select: text; user-select: text; }
 
 /* Layout */
 .app { display: flex; flex-direction: column; height: 100vh; }

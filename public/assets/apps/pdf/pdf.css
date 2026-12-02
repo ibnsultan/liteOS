@@ -101,6 +101,7 @@ body.pv-presenting .pv-pageinfo { display: none; }
 .pdfViewer.removePageBorders .page { margin: 0 auto 16px; box-shadow: 0 1px 4px rgba(16, 32, 64, 0.2); }
 :root[data-theme="dark"] .pdfViewer.removePageBorders .page { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
 /* find highlights: yellow for the matches, orange for the one found */
+.textLayer { -webkit-user-select: text; user-select: text; }
 .textLayer .highlight { --highlight-bg-color: rgba(255, 214, 64, 0.5); --highlight-selected-bg-color: rgba(255, 140, 0, 0.6); }
 
 .pv-pageinfo {

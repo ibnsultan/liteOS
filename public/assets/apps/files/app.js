@@ -768,7 +768,7 @@ LiteOS.ready((OS) => {
       '<div><div class="name">' + esc(e.name) + '</div><div class="hint">' + esc(kindOf(e)) + '</div></div>' +
       '<div class="row"><button class="btn btn-primary grow" data-c="open">Open</button>' + (e.type === 'file' ? '<button class="btn grow" data-c="download">Download</button>' : '') +
       '<button class="icon-btn" data-c="more" aria-label="More actions" style="border:1px solid var(--line-strong);width:32px;height:32px">' + I('more') + '</button></div>' +
-      '<dl>' + (e.type === 'file' ? '<dt>Size</dt><dd>' + esc(util.formatSize(e.size)) + '</dd>' : (e.count != null ? '<dt>Contains</dt><dd>' + e.count + ' items</dd>' : '')) +
+      '<dl>' + (e.type === 'file' ? '<dt>Size</dt><dd class="selectable">' + esc(util.formatSize(e.size)) + '</dd>' : (e.count != null ? '<dt>Contains</dt><dd class="selectable">' + e.count + ' items</dd>' : '')) +
       '<dt>Modified</dt><dd>' + esc(util.formatDate(e.mtime)) + '</dd><dt>Location</dt><dd>' + esc(loc) + '</dd></dl>';
   }
 

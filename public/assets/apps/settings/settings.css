@@ -141,7 +141,7 @@ body { background: var(--page); }
 .st-info { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 16px; margin-bottom: 12px; background: var(--card); border-radius: var(--radius-l); font-size: var(--fs-m); }
 .st-kv { display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); row-gap: 10px; column-gap: 20px; margin: 0; font-size: var(--fs-m); }
 .st-kv dt { color: var(--muted); }
-.st-kv dd { margin: 0; word-break: break-word; }
+.st-kv dd { margin: 0; word-break: break-word; -webkit-user-select: text; user-select: text; }
 .st-panel { background: var(--card); border-radius: var(--radius-l); padding: 16px; }
 .st-meter { display: block; height: 6px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; }
 .st-meter i { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-full); }

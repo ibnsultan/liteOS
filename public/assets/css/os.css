@@ -4,6 +4,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 body { font-family: var(--font); font-size: var(--fs-m); color: var(--text); background: color-mix(in srgb, var(--accent) 65%, #000); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
+/* Selection: nothing in the shell, the sign-in or the setup screens selects unless it's typed into or marked .selectable
+   (the same rule as the apps, app.css) */
+html { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable]:not([contenteditable="false"]), .selectable { -webkit-user-select: text; user-select: text; }
 /* slim scroll bars, the same as in the apps (app.css): a thin thumb, no track, no arrow buttons */
 /* Chrome drops its ::-webkit-scrollbar styling (and draws arrow buttons) once scrollbar-width is set, so that is only for
    browsers without it (Firefox) */
