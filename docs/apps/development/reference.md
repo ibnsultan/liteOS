@@ -24,6 +24,8 @@ After adding or changing an app, reload the desktop. An app whose manifest has a
 | `icon` | yes | The icon file in the package, for example `"icon.svg"`: 64 × 64, no background. |
 | `opens` | no | File types the app opens, without dots: `["txt", "md"]`. Used for double-click and **Open with**. When two apps list a type, the built-in one is the default. |
 | `window.size` | no | `[width, height]` of a new window. Default `[960, 640]`. |
+| `window.minSize` | no | `[width, height]` the window can't be made smaller than. Default `[360, 240]`. |
+| `window.material` | no | `"mica"` for a frosted window over the wallpaper while Transparency effects is on; otherwise solid. |
 | `window.chrome` | no | `"standard"` (LiteOS draws the title bar, the default) or `"custom"` (the app draws its own). |
 | `window.single` | no | `true` to allow one window only: opening the app again brings it forward. |
 | `window.reportsReady` | no | `true` to show the opening screen until the app calls `OS.win.loaded()`. |
@@ -44,6 +46,7 @@ After adding or changing an app, reload the desktop. An app whose manifest has a
 | `title` | The page title. |
 | `:styles` | Your stylesheets, relative to the package folder. |
 | `:scripts` | Your scripts in load order, relative to the package folder. Default `['app.js']`. |
+| `:shared` | Scripts LiteOS shares between apps, relative to `public/assets/js/`, loaded before yours: `['shell/commands.js', 'shell/shell.js']` gives an app the shell Terminal and Code use (`window.LOS_shell`). |
 
 The layout loads LiteOS's styles and the SDK before your files. Its classes, such as `btn`, `btn-primary` and `input`, follow the user's theme, text size and contrast settings.
 
@@ -69,7 +72,14 @@ Start your code with `LiteOS.ready((OS) => { ... })`. It runs once the page and 
 | `setMenus(menus)` | The app's menus in the top bar: `[{ label, items: [{ label, key, action }] }]`. |
 | `loading(text, progress)` / `loaded()` | With `reportsReady`: a line of text on the opening screen, then remove it. |
 | `close()` | Closes the window. |
-| `dragRegion(el)` | Makes an element drag the window, for a custom title bar. |
+| `dragRegion(el, isHandle)` | Makes an element drag the window, for a custom title bar. `isHandle(target)` can limit which parts start a drag (not its buttons, say). |
+| `controlsWidth` | With `chrome: "custom"`, the width the window buttons take at the right of the title bar, to leave clear. |
+| `resize(width, height)` | Asks for another window size, kept from its top left. |
+| `compact(on, { width, height })` / `isCompact` | Compact view: the window becomes small (320 × 200 if no size is given), moves to the top right and stays above the other windows, like Clock's Keep on top timer. It can be moved and resized but not maximised. `compact(false)` puts it back where it was. |
+| `onArgs(fn)` | For a `single` app opened again with arguments (a file): `fn(args)` gets them instead of the page reloading. |
+| `keepState(fn)` / `restored` | Before the window reloads (F5, or LiteOS restarting), `fn()` returns a small object of state; `OS.win.restored` gives it back once in the new page. Never put file contents in it. |
+| `setItem({ kind, name })` | What the window has open, for usage tracking: `{ kind: 'file', name: path }` or `{ kind: 'site', name: 'example.com' }` (a domain only). |
+| `preview(fn)` | For apps that draw on a canvas: `fn()` returns the canvas to show on the window's card in the taskbar previews. |
 
 ### Files: `OS.fs`
 
@@ -79,9 +89,14 @@ Start your code with `LiteOS.ready((OS) => { ... })`. It runs once the page and 
 | `write(path, content)` | Saves text, creating or replacing the file. |
 | `list(path)` / `stat(path)` | A folder's entries, or one entry. |
 | `mkdir(path)`, `rename(path, name)`, `move(paths, dest)`, `copy(paths, dest)`, `remove(paths)` | Make, rename, move, copy, or move to the Trash. |
-| `upload(dir, files)` | Uploads files from the user's computer into a folder. |
-| `rawUrl(path)` | A URL for a file's bytes, for `<img>`, `<video>` or `fetch`. |
+| `upload(dir, files)` | Uploads files (`File` objects) into a folder. |
+| `rawUrl(path)` | A URL for a file's bytes, for `<img>`, `<video>` or `fetch`. It answers byte ranges, so a large file can be read in pieces. |
+| `readBlob(path)` / `writeBase64(path, base64)` | Reads a file's bytes as a `Blob`, or saves bytes given as base64. |
 | `recent()` / `search(query)` | Recently opened files, or files found by name. |
+| `usage()` | The drive's `{ used, quota }` in bytes. |
+| `trash.list()`, `trash.restore(ids)`, `trash.purge(ids)` | What's in the Trash (`{ id, name, original, type, size, deletedAt }`), putting items back, and deleting for good. |
+| `isUsb(path)` | Whether a path is on a USB drive (see [Apps on a LiteLink device](litelink.md)). |
+| `owners()` / `otherOf(path)` | For an administrator allowed to open other accounts' files: the accounts whose drives may be opened, and whether a path is in one. Such a path is written `user:<username>:/Documents`; every call above takes it, read-only. |
 
 ### Dialogs: `OS.dialog`
 
@@ -94,16 +109,36 @@ Start your code with `LiteOS.ready((OS) => { ... })`. It runs once the page and 
 | `prompt({ title, label, value })` | The text entered, or `null`. |
 | `alert({ title, message })` | A message with an OK button. |
 
+### Windows: `OS.tasks`
+
+| | |
+| - | - |
+| `list()` | The open windows: `{ id, app: { id, name }, title, dirty, min, max, focused, asleep, starting, responding, opened }`. |
+| `services()` | What LiteOS keeps running in the background: `{ id, name, detail, since }`. |
+| `watch(fn)` | `fn(list)` whenever a window opens, closes or changes. Returns a function that stops it. |
+| `focus(id)` | Brings a window to the front. |
+| `close(id)` / `end(id)` | Closes a window as its close button does (asking about unsaved changes), or without asking. Ask the user before `end`. |
+
+### Fonts: `OS.fonts`
+
+| | |
+| - | - |
+| `list()` | A promise of the fonts the user installed (from Character Map): `{ family, style, weight, italic, file }`. They are already usable by `font-family` in your page. |
+
 ### Everything else
 
 | | |
 | - | - |
-| `OS.notify(message, type)` | A notification from the desktop. `type` is `'info'`, `'success'` or `'error'`. |
+| `OS.notify(message, opts)` | A notification from the desktop. `opts` is a type (`'info'`, `'success'`, `'error'`) or `{ type, title, image, actions: [{ label, action }] }`. |
 | `OS.open(appId, args)` | Opens another app, for example `OS.open('documents', { path })`. |
 | `OS.openFile(path)` | Opens a file in its default app. |
 | `OS.saveSettings(changes)` / `OS.onSettings(fn)` | Change the user's settings, or hear when they change. |
 | `OS.menu(items, at)` | A context menu at a mouse event. |
 | `OS.icon(name, size)` | One of LiteOS's line icons, for toolbars. |
+| `OS.sysIcon(role)` / `OS.fileTile(entry, size)` | A system icon's URL from the icon set (`'place.downloads'`), or a file's icon as an `<img>`. |
+| `OS.capture` | Screenshots and recordings of the LiteOS screen: `supported()`, `take(opts)`, `record(opts)`. |
+| `OS.perf` | The desktop's last 5 minutes of memory, busyness, network and frame rate: `history()`, `totals()`, `watch(fn)`. |
+| `OS.session.lock()` / `OS.session.signOut()` | Locks the screen, or signs out (asking about unsaved changes first). |
 | `OS.util` | Helpers: `basename`, `dirname`, `join`, `ext`, `formatSize`, `formatDate`, `escape`, `debounce`. |
 
 USB drives, printing and the rest of a LiteLink device are covered in [Apps on a LiteLink device](litelink.md).
