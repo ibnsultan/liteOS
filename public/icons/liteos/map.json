@@ -25,6 +25,7 @@
     "app.browser": "apps/web-browser",
     "app.media": "apps/multimedia-video-player",
     "app.notes": "apps/accessories-notes",
+    "app.notepad": "apps/liteos-notepad",
     "app.board": "apps/com.github.maoschanz.drawing",
     "app.settings": "categories/applications-system",
     "app.store": "apps/org.gnome.Software",
@@ -248,7 +249,7 @@
     "window.restore": "actions/xfce-wm-unmaximize"
   },
   "extensions": {
-    "txt": "mime.text", "md": "mime.markdown", "markdown": "mime.markdown", "log": "mime.log", "ini": "mime.ini", "cfg": "mime.ini", "conf": "mime.ini", "properties": "mime.ini",
+    "txt": "mime.text", "text": "mime.text", "md": "mime.markdown", "markdown": "mime.markdown", "log": "mime.log", "ini": "mime.ini", "cfg": "mime.ini", "conf": "mime.ini", "properties": "mime.ini",
     "html": "mime.html", "htm": "mime.html", "xhtml": "mime.html", "css": "mime.css", "js": "mime.javascript", "mjs": "mime.javascript", "cjs": "mime.javascript",
     "ts": "mime.typescript", "tsx": "mime.typescript", "mts": "mime.typescript", "cts": "mime.typescript", "jsx": "mime.javascript", "json": "mime.json", "xml": "mime.xml", "yml": "mime.yaml", "yaml": "mime.yaml",
     "php": "mime.php", "py": "mime.python", "c": "mime.c", "cpp": "mime.cpp", "cc": "mime.cpp", "h": "mime.header", "hpp": "mime.header", "java": "mime.java",

@@ -79,6 +79,7 @@ class AccountTypesTest extends TestCase
         $this->assertFalse($can['admin']);
         $this->assertContains('browser', $can['apps']);
         $this->assertContains('settings', $can['apps']);
+        $this->assertContains('notepad', $can['apps']);
         $this->assertNotContains('code', $can['apps']);
         $this->assertNotContains('database', $can['apps']);
     }
@@ -171,6 +172,7 @@ class AccountTypesTest extends TestCase
 
         $this->get('/apps/code')->assertForbidden();
         $this->get('/apps/notes')->assertOk();
+        $this->get('/apps/notepad')->assertOk();
         $this->get('/apps/nope')->assertNotFound();
     }
 

@@ -1,0 +1,33 @@
+{
+  "id": "notepad",
+  "name": "Notepad",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Read and write plain text files.",
+  "author": "LiteOS",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "note",
+  "colors": [
+    "#607D8B",
+    "#455A64"
+  ],
+  "opens": ["txt", "log", "text"],
+  "window": {
+    "size": [
+      820,
+      580
+    ],
+    "minSize": [
+      380,
+      260
+    ],
+    "chrome": "standard",
+    "material": "solid",
+    "single": false
+  },
+  "permissions": [
+    "files.drive"
+  ]
+}

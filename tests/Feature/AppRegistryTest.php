@@ -35,9 +35,21 @@ class AppRegistryTest extends TestCase
         $registry = app(AppRegistry::class);
 
         $this->assertSame(
-            ['files', 'documents', 'sheets', 'slides', 'database', 'code', 'media', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'settings'],
+            ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'settings'],
             $registry->ids(),
         );
+    }
+
+    /**
+     * Notepad comes before Code, so a plain text file opens in Notepad (the shell picks the first app that opens it),
+     * and Code is offered as "Open with Code".
+     */
+    public function test_a_text_file_opens_in_notepad_before_code(): void
+    {
+        $first = collect(app(AppRegistry::class)->forClient())->first(fn (array $app) => in_array('txt', $app['exts'], true));
+
+        $this->assertSame('notepad', $first['id']);
+        $this->assertSame('app.notepad', $first['role']);
     }
 
     public function test_files_and_settings_are_the_system_apps(): void
