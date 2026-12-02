@@ -7,8 +7,10 @@
 | file in /Calendar; its events are VEVENTs. What this doesn't understand (other components, properties it doesn't
 | use) is kept and written back as it was, so a file made elsewhere survives being edited here.
 |
-| Times: a time with Z is UTC, one with a TZID or none is taken as this computer's local time (an event's own time
-| zone comes later). An all-day event is a DATE; its end is the day after its last day, as the format has it.
+| Times: a time with Z is UTC, one with none is this computer's local time, and one with a TZID is the wall time in
+| that zone (an IANA name such as Europe/London, read with Intl; a name Intl doesn't know is taken as local time). An
+| event in another zone keeps it (ev.tz) and is written back in it, so it stays at the same moment for everyone. An
+| all-day event is a DATE; its end is the day after its last day, as the format has it.
 |
 | Repeats: an event's RRULE (daily, weekly on chosen days, monthly, yearly; every N; until a date or a number of
 | times), the dates left out of it (EXDATE), and single occurrences changed on their own (a VEVENT with the same UID
@@ -18,6 +20,9 @@
 | Reminders: an event's VALARMs, read as minutes before its start (a trigger after the start is a negative number; an
 | all-day event's start is its midnight). An alarm this doesn't read (an absolute time) is kept as written and not
 | rung. A calendar's default reminder for new events is its X-LITEOS-DEFAULT-ALARM (minutes).
+|
+| A calendar subscribed to from the web keeps its address, how often it is refreshed (hours) and when it last was in
+| X-LITEOS-SOURCE, X-LITEOS-REFRESH and X-LITEOS-UPDATED (cal.source, cal.refresh, cal.updated in ms).
 |
 */
 (function () {
@@ -57,6 +62,49 @@
     return { name: parts[0].toUpperCase(), params, value };
   }
 
+  /*
+   * Time zones (IANA names), with Intl: whether one is known, its offset at a moment, a wall time in it -> the moment,
+   * and a moment -> its wall time there (as a local Date carrying those numbers, for showing and editing).
+   */
+  const LOCAL_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })();
+  const zoneFmt = new Map();
+  function knownZone(tz) {
+    if (!tz) return false;
+    if (zoneFmt.has(tz)) return true;
+    try {
+      zoneFmt.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function zoneParts(d, tz) {
+    const o = {};
+    zoneFmt.get(tz).formatToParts(d).forEach((x) => { o[x.type] = +x.value; });
+    return [o.year, o.month - 1, o.day, o.hour % 24, o.minute, o.second];
+  }
+  const zoneOffset = (d, tz) => Date.UTC(...zoneParts(d, tz)) - Math.floor(d.getTime() / 1000) * 1000;
+  /** [y, m0, d, h, min, s] on the clock in tz -> the Date of that moment. */
+  function fromZone(a, tz) {
+    if (!knownZone(tz)) return new Date(...a);
+    const guess = Date.UTC(...a);
+    const o1 = zoneOffset(new Date(guess), tz);
+    const o2 = zoneOffset(new Date(guess - o1), tz);
+    return new Date(guess - o2);
+  }
+  /** A moment -> a local Date showing the clock in tz then (the same Date when tz is unknown). */
+  function toZone(d, tz) {
+    if (!knownZone(tz)) return new Date(d);
+    return new Date(...zoneParts(d, tz));
+  }
+  /** A zone other than this computer's, worth keeping and showing. */
+  const otherZone = (tz) => !!tz && tz !== LOCAL_ZONE && knownZone(tz);
+  /** A TZID as written by other programs: "Europe/London", or with a prefix such as "/mozilla.org/.../Europe/London". */
+  function zoneName(tzid) {
+    const t = String(tzid || '').replace(/^"|"$/g, '');
+    if (knownZone(t)) return t;
+    const m = t.match(/([A-Za-z]+\/[A-Za-z_+-]+(?:\/[A-Za-z_+-]+)?)$/);
+    return m && knownZone(m[1]) ? m[1] : '';
+  }
+
   function parseDate(value, params) {
     const v = String(value).trim();
     if ((params && params.VALUE === 'DATE') || /^\d{8}$/.test(v)) {
@@ -65,12 +113,14 @@
     const m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
     if (!m) return null;
     const a = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)];
-    return { date: m[7] ? new Date(Date.UTC(...a)) : new Date(...a), allDay: false };
+    if (m[7]) return { date: new Date(Date.UTC(...a)), allDay: false };
+    const tz = params && params.TZID ? zoneName(params.TZID) : '';
+    return { date: tz ? fromZone(a, tz) : new Date(...a), allDay: false, tz };
   }
   const fmtDate = (d) => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
   const fmtLocal = (d) => fmtDate(d) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   const fmtUtc = (d) => d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + 'T' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + 'Z';
-  const fmtWhen = (d, allDay) => (allDay ? ';VALUE=DATE:' + fmtDate(d) : ':' + fmtLocal(d));
+  const fmtWhen = (d, allDay, tz) => (allDay ? ';VALUE=DATE:' + fmtDate(d) : otherZone(tz) ? ';TZID=' + tz + ':' + fmtLocal(toZone(d, tz)) : ':' + fmtLocal(d));
 
   /**
    * An RRULE value -> { freq, interval, byday: [0-6], count, until, raw }. byday is read only as plain weekdays (MO,
@@ -177,7 +227,7 @@
           case 'SUMMARY': ev.title = unescape(p.value); break;
           case 'LOCATION': ev.location = unescape(p.value); break;
           case 'DESCRIPTION': ev.notes = unescape(p.value); break;
-          case 'DTSTART': { const d = parseDate(p.value, p.params); if (d) { ev.start = d.date; ev.allDay = d.allDay; } break; }
+          case 'DTSTART': { const d = parseDate(p.value, p.params); if (d) { ev.start = d.date; ev.allDay = d.allDay; if (otherZone(d.tz)) ev.tz = d.tz; } break; }
           case 'DTEND': { const d = parseDate(p.value, p.params); if (d) ev.end = d.date; break; }
           case 'RRULE': { const r = parseRule(p.value); if (r) ev.rrule = r; else ev.extra.push(raw); break; }
           case 'EXDATE': p.value.split(',').forEach((v) => { const d = parseDate(v, p.params); if (d) ev.exdates.push(d.date); }); break;
@@ -189,6 +239,9 @@
       if (p.name === 'X-WR-CALNAME') cal.name = unescape(p.value);
       else if (p.name === 'X-APPLE-CALENDAR-COLOR' || p.name === 'COLOR') cal.color = p.value;
       else if (p.name === 'X-LITEOS-DEFAULT-ALARM') { const n = parseInt(p.value, 10); cal.defaultAlarm = isFinite(n) ? n : null; }
+      else if (p.name === 'X-LITEOS-SOURCE') cal.source = p.value;
+      else if (p.name === 'X-LITEOS-REFRESH') { const n = parseInt(p.value, 10); cal.refresh = isFinite(n) && n > 0 ? n : 6; }
+      else if (p.name === 'X-LITEOS-UPDATED') { const d = parseDate(p.value, p.params); cal.updated = d ? d.date.getTime() : 0; }
       else if (p.name !== 'VERSION' && p.name !== 'PRODID') cal.head.push(raw);
     });
     return cal;
@@ -199,14 +252,15 @@
     if (cal.name) out.push('X-WR-CALNAME:' + escape(cal.name));
     if (cal.color) out.push('X-APPLE-CALENDAR-COLOR:' + cal.color);
     if (cal.defaultAlarm != null) out.push('X-LITEOS-DEFAULT-ALARM:' + cal.defaultAlarm);
+    if (cal.source) out.push('X-LITEOS-SOURCE:' + cal.source, 'X-LITEOS-REFRESH:' + (cal.refresh || 6), 'X-LITEOS-UPDATED:' + fmtUtc(new Date(cal.updated || 0)));
     (cal.head || []).forEach((l) => out.push(l));
     const stamp = fmtUtc(new Date());
     (cal.events || []).forEach((e) => {
       out.push('BEGIN:VEVENT', 'UID:' + (e.uid || uid()), 'DTSTAMP:' + stamp);
-      out.push('DTSTART' + fmtWhen(e.start, e.allDay), 'DTEND' + fmtWhen(e.end, e.allDay));
-      if (e.recurrenceId) out.push('RECURRENCE-ID' + fmtWhen(e.recurrenceId, e.allDay));
+      out.push('DTSTART' + fmtWhen(e.start, e.allDay, e.tz), 'DTEND' + fmtWhen(e.end, e.allDay, e.tz));
+      if (e.recurrenceId) out.push('RECURRENCE-ID' + fmtWhen(e.recurrenceId, e.allDay, e.tz));
       if (e.rrule) out.push('RRULE:' + ruleText(e.rrule));
-      (e.exdates || []).forEach((d) => out.push('EXDATE' + fmtWhen(d, e.allDay)));
+      (e.exdates || []).forEach((d) => out.push('EXDATE' + fmtWhen(d, e.allDay, e.tz)));
       out.push('SUMMARY:' + escape(e.title || ''));
       if (e.location) out.push('LOCATION:' + escape(e.location));
       if (e.notes) out.push('DESCRIPTION:' + escape(e.notes));
@@ -301,6 +355,23 @@
     return expand(events, a, b).sort((x, y) => (y.allDay - x.allDay) || (x.start - y.start));
   }
 
+  /**
+   * The week number of the week that starts on d (a first day of the week): ISO 8601 when weeks start on Monday (the
+   * week with the year's first Thursday is 1), otherwise the week holding 1 January is 1.
+   */
+  function weekNumber(d) {
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    if (day.getDay() === 1) {
+      const thu = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 3);
+      const jan1 = new Date(thu.getFullYear(), 0, 1);
+      return Math.floor(Math.round((thu - jan1) / 86400000) / 7) + 1;
+    }
+    const last = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 6);
+    const jan1 = new Date(last.getFullYear(), 0, 1);
+    const w1 = new Date(jan1.getFullYear(), 0, 1 - ((jan1.getDay() - day.getDay() + 7) % 7));
+    return Math.round((day - w1) / (7 * 86400000)) + 1;
+  }
+
   /** The first day of the week: Settings' choice, or as the language has it. */
   function firstDay(settings) {
     const w = settings && settings.weekStart;
@@ -327,5 +398,5 @@
     return out.sort((x, y) => x.at - y.at);
   }
 
-  window.LOS_ics = { parse, stringify, uid, onDay, expand, dueAlarms, firstDay, fmtDate, DAYS };
+  window.LOS_ics = { parse, stringify, uid, onDay, expand, dueAlarms, firstDay, fmtDate, DAYS, weekNumber, LOCAL_ZONE, knownZone, otherZone, fromZone, toZone };
 })();

@@ -146,5 +146,6 @@ class SettingsTest extends TestCase
             UserSettings::validate(['shotRecFolder' => '/Videos/Clips', 'shotRecMic' => 1, 'shotRecSound' => 0]));
         $this->assertSame(['weekStart' => 'monday'], UserSettings::validate(['weekStart' => 'monday']));
         $this->assertSame([], UserSettings::validate(['weekStart' => 'friday']));
+        $this->assertSame(['weekNumbers' => true], UserSettings::validate(['weekNumbers' => 1]));
     }
 }

@@ -729,7 +729,8 @@ LiteOS.ready((OS) => {
           row({ icon: 'settings.language', title: 'Time zone', off, dev: true, sub: off ? '' : 'Changing it needs the LiteLink admin password',
             ctl: sel(' data-dev="zone" aria-label="Time zone"', list.map((z) => [z, z.replace(/_/g, ' ')]), cur, !!off || !t) }),
           tog('clock24', 'Show time in 24-hour format', 'Show 13:00 instead of 1:00 PM', { icon: 'settings.time' }),
-          row({ icon: 'settings.time', title: 'First day of the week', sub: 'Calendar, the calendar flyout and Clock', ctl: sel(' data-set="weekStart" aria-label="First day of the week"', [['auto', 'As my language has it'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']], st().weekStart || 'auto') }));
+          row({ icon: 'settings.time', title: 'First day of the week', sub: 'Calendar, the calendar flyout and Clock', ctl: sel(' data-set="weekStart" aria-label="First day of the week"', [['auto', 'As my language has it'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']], st().weekStart || 'auto') }),
+          tog('weekNumbers', 'Show week numbers', 'In Calendar and the calendar flyout', { icon: 'settings.time' }));
     },
 
     'time/language'() {

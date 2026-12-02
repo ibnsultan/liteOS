@@ -41,7 +41,7 @@ class UserSettings
     const SWITCHES = [
         'autohide', 'labels', 'topbar', 'magnify', 'transparency', 'nightLight', 'dnd', 'clock24', 'muted',
         'reduceMotion', 'notifySound', 'flashOnNotify', 'focusRing', 'deskIcons',
-        'shotCopy', 'shotSave', 'shotBorder', 'shotCopyEdits', 'shotAskSave', 'shotRecSave', 'shotRecMic', 'shotRecSound',
+        'shotCopy', 'shotSave', 'shotBorder', 'shotCopyEdits', 'shotAskSave', 'shotRecSave', 'shotRecMic', 'shotRecSound', 'weekNumbers',
     ];
 
     /**
@@ -64,6 +64,7 @@ class UserSettings
      * - shotAskSave: asked on closing Screenshot with unsaved markup
      * - shotRec*: Screenshot's screen recordings: saved by themselves (and where), the microphone and the tab's sound
      * - weekStart: the first day of the week (Calendar, the calendar flyout, Clock); auto = as the language has it
+     * - weekNumbers: week numbers in Calendar and the calendar flyout
      *
      * @return array<string, mixed>
      */
@@ -122,6 +123,7 @@ class UserSettings
             'shotRecMic' => false,
             'shotRecSound' => true,
             'weekStart' => 'auto',
+            'weekNumbers' => false,
         ];
     }
 

@@ -13,7 +13,9 @@
     "#5B93EA",
     "#2F6FD6"
   ],
-  "opens": [],
+  "opens": [
+    "ics"
+  ],
   "window": {
     "size": [
       1040,

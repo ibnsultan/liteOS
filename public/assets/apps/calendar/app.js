@@ -11,6 +11,15 @@
 | one or the whole series. Changes can be undone from the notification. The week starts as Settings say (or as the
 | language has it); times follow Settings' 24-hour clock.
 |
+| Events come in from an .ics opened from Files (or File > Import): into a calendar (an event already there, by its
+| UID, is replaced) or kept as a new calendar. A calendar on the web can be subscribed to: it is read through the
+| server (/os/net/calendar), kept as a copy in /Calendar with its address, refreshed on its interval while Calendar is
+| open, and read-only (an event from it opens to be read, or copied into a calendar of one's own).
+|
+| Also an agenda (the days ahead as a list, more as it scrolls), search over the calendars shown, an event's own time
+| zone (shown in this computer's time, edited in its own), week numbers (Settings), printing a day, week, month or the
+| agenda, and the keyboard: arrows between days and events, Enter to open, Delete to delete, Ctrl+F to search.
+|
 */
 LiteOS.ready((OS) => {
   'use strict';
@@ -50,7 +59,12 @@ LiteOS.ready((OS) => {
     cals: [],
     loaded: false,
   };
-  try { const v = localStorage.getItem('los.calendar.view'); if (['day', 'week', 'month'].includes(v)) st.view = v; } catch (e) { /* nothing kept */ }
+  const VIEWS = [['day', 'Day', 'D'], ['week', 'Week', 'W'], ['month', 'Month', 'M'], ['agenda', 'Agenda', 'A']];
+  const isView = (v) => VIEWS.some((x) => x[0] === v);
+  try { const v = localStorage.getItem('los.calendar.view'); if (isView(v)) st.view = v; } catch (e) { /* nothing kept */ }
+  /** A narrow window: New event as an icon, a short title, the views in one button. */
+  const narrow = window.matchMedia('(max-width: 820px)');
+  const wn = () => !!OS.settings.weekNumbers;
   /** The calendars hidden at the side (their paths), kept in this browser. */
   const hidden = new Set((() => { try { return JSON.parse(localStorage.getItem('los.calendar.hidden') || '[]'); } catch (e) { return []; } })());
   const keepHidden = () => { try { localStorage.setItem('los.calendar.hidden', JSON.stringify([...hidden])); } catch (e) { /* not kept */ } };
@@ -67,6 +81,9 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion($('#titlebar'), (t) => !t.closest('button, input, label'));
   })();
   $('#newBtn').innerHTML = ico('plus', 16) + '<span>New event</span>';
+  $('#searchBtn').innerHTML = ico('search', 16);
+  $('#searchIco').innerHTML = ico('search', 14);
+  $('#searchClear').innerHTML = ico('x', 14);
   $('#prevBtn').innerHTML = ico('chevUp', 16);
   $('#nextBtn').innerHTML = ico('down', 16);
 
@@ -119,17 +136,23 @@ LiteOS.ready((OS) => {
   function render() {
     shown.clear();
     $$('.cal-views [data-view]').forEach((b) => { const on = b.dataset.view === st.view; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    $('#viewBtn').innerHTML = '<span>' + VIEWS.find((x) => x[0] === st.view)[1] + '</span><span class="ed-caret">' + ico('down', 12) + '</span>';
     $('#prevBtn').setAttribute('aria-label', 'Previous ' + st.view);
     $('#nextBtn').setAttribute('aria-label', 'Next ' + st.view);
     $('#period').textContent = periodTitle();
     renderMini();
     renderCals();
-    if (st.view === 'month') renderMonth(); else renderDays(st.view === 'day' ? 1 : 7);
+    setMenus();
+    if (query) renderSearch();
+    else if (st.view === 'month') renderMonth();
+    else if (st.view === 'agenda') renderAgenda();
+    else renderDays(st.view === 'day' ? 1 : 7);
   }
   function periodTitle() {
     const c = st.cursor;
-    if (st.view === 'month') return c.toLocaleDateString(lang, { month: 'long', year: 'numeric' });
-    if (st.view === 'day') return c.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const n = narrow.matches;
+    if (st.view === 'month' || st.view === 'agenda') return c.toLocaleDateString(lang, { month: n ? 'short' : 'long', year: 'numeric' });
+    if (st.view === 'day') return c.toLocaleDateString(lang, n ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const a = weekStart(c);
     const b = addDays(a, 6);
     const sameMonth = a.getMonth() === b.getMonth();
@@ -144,10 +167,13 @@ LiteOS.ready((OS) => {
     const today = new Date();
     let h = '<div class="mini-head"><b>' + esc(m.toLocaleDateString(lang, { month: 'long', year: 'numeric' })) + '</b><span class="spacer"></span>' +
       '<button type="button" class="icon-btn" data-mini="-1" aria-label="Previous month">' + ico('chevUp', 14) + '</button><button type="button" class="icon-btn" data-mini="1" aria-label="Next month">' + ico('down', 14) + '</button></div><div class="mini-grid">';
+    const nums = wn();
+    if (nums) h = h.replace('<div class="mini-grid">', '<div class="mini-grid wn">') + '<span class="mini-wd"></span>';
     for (let i = 0; i < 7; i++) h += '<span class="mini-wd">' + esc(addDays(start, i).toLocaleDateString(lang, { weekday: 'narrow' })) + '</span>';
     for (let i = 0; i < 42; i++) {
       const d = addDays(start, i);
-      h += '<button type="button" class="mini-d' + (d.getMonth() !== m.getMonth() ? ' out' : '') + (sameDay(d, today) ? ' today' : '') + (inView(d) ? ' inview' : '') + '" data-day="' + key(d) + '">' + d.getDate() + '</button>';
+      if (nums && i % 7 === 0) h += '<span class="mini-wn">' + ICS.weekNumber(d) + '</span>';
+      h += '<button type="button" aria-label="' + esc(d.toLocaleDateString(lang, { dateStyle: 'full' })) + '"' + (sameDay(d, today) ? ' aria-current="date"' : '') + ' class="mini-d' + (d.getMonth() !== m.getMonth() ? ' out' : '') + (sameDay(d, today) ? ' today' : '') + (inView(d) ? ' inview' : '') + '" data-day="' + key(d) + '">' + d.getDate() + '</button>';
     }
     $('#mini').innerHTML = h + '</div>';
   }
@@ -158,12 +184,17 @@ LiteOS.ready((OS) => {
   }
   /** The calendars: the tick shows or hides one, its menu (on hover) renames, recolours, exports or deletes it. */
   function renderCals() {
-    $('#calList').innerHTML = st.cals.map((c) => {
+    const row = (c) => {
       const on = !hidden.has(c.path);
-      return '<div class="cal-row"><button type="button" class="cal-show" data-cal-show="' + esc(c.path) + '" role="checkbox" aria-checked="' + on + '" style="--c:' + esc(c.cal.color) + '">' +
-        '<span class="cal-tick">' + (on ? ico('check', 12) : '') + '</span><span class="cal-name">' + esc(c.cal.name) + '</span></button>' +
+      const busy = c.busy ? '<span class="cal-busy" title="Refreshing" aria-label="Refreshing">' + ico('reload', 14) + '</span>' : '';
+      return '<div class="cal-row' + (c.busy ? ' busy' : '') + '"><button type="button" class="cal-show" data-cal-show="' + esc(c.path) + '" role="checkbox" aria-checked="' + on + '" style="--c:' + esc(c.cal.color) + '">' +
+        '<span class="cal-tick">' + (on ? ico('check', 12) : '') + '</span><span class="cal-name">' + esc(c.cal.name) + '</span></button>' + busy +
         '<button type="button" class="icon-btn cal-more" data-cal-more="' + esc(c.path) + '" aria-label="' + esc(c.cal.name) + ' options" title="More">' + ico('more', 16) + '</button></div>';
-    }).join('') + '<button type="button" class="cal-add" data-cal-add>' + ico('plus', 14) + '<span>Add calendar</span></button>';
+    };
+    const sub = subs();
+    $('#calList').innerHTML = own().map(row).join('') +
+      (sub.length ? '<div class="cal-side-h cal-sub-h">Subscribed</div>' + sub.map(row).join('') : '') +
+      '<button type="button" class="cal-add" data-cal-add aria-haspopup="menu">' + ico('plus', 14) + '<span>Add calendar</span></button>';
   }
 
   /** The month: six weeks of days, up to three events a day and "+N more" (which opens that day). */
@@ -172,15 +203,19 @@ LiteOS.ready((OS) => {
     const start = weekStart(m);
     const all = events();
     const today = new Date();
-    let h = '<div class="mon"><div class="mon-wd">';
+    const nums = wn();
+    let h = '<div class="mon' + (nums ? ' wn' : '') + '"><div class="mon-wd">' + (nums ? '<span class="mon-wn" aria-hidden="true"></span>' : '');
     for (let i = 0; i < 7; i++) h += '<span>' + esc(addDays(start, i).toLocaleDateString(lang, { weekday: 'short' })) + '</span>';
-    h += '</div><div class="mon-grid">';
+    h += '</div><div class="mon-grid" role="grid" aria-label="' + esc(m.toLocaleDateString(lang, { month: 'long', year: 'numeric' })) + '">';
+    const focusDay = st.cursor.getMonth() === m.getMonth() ? st.cursor : m;
     for (let i = 0; i < 42; i++) {
       const d = addDays(start, i);
       const evs = ICS.onDay(all, d);
-      h += '<div class="mon-d' + (d.getMonth() !== m.getMonth() ? ' out' : '') + (sameDay(d, today) ? ' today' : '') + '" data-day="' + key(d) + '">' +
+      if (nums && i % 7 === 0) h += '<span class="mon-wn" title="Week ' + ICS.weekNumber(d) + '">' + ICS.weekNumber(d) + '</span>';
+      h += '<div class="mon-d' + (d.getMonth() !== m.getMonth() ? ' out' : '') + (sameDay(d, today) ? ' today' : '') + '" data-day="' + key(d) + '" role="gridcell" tabindex="' + (sameDay(d, focusDay) ? 0 : -1) + '"' +
+        ' aria-label="' + esc(d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' }) + (evs.length ? ', ' + evs.length + (evs.length === 1 ? ' event' : ' events') : ', no events')) + '"' + (sameDay(d, today) ? ' aria-current="date"' : '') + '>' +
         '<span class="mon-n">' + d.getDate() + '</span>' +
-        evs.slice(0, 3).map((e) => '<button type="button" class="ev-chip' + (e.allDay ? ' allday' : '') + '" data-ev="' + reg(e) + '" style="--c:' + esc(e._cal.cal.color) + '">' +
+        evs.slice(0, 3).map((e) => '<button type="button" class="ev-chip' + (e.allDay ? ' allday' : '') + '" data-ev="' + reg(e) + '" tabindex="-1" aria-label="' + esc(evName(e)) + '" style="--c:' + esc(e._cal.cal.color) + '">' +
           (e.allDay ? '' : '<small>' + esc(time(e.start)) + '</small>') + esc(e.title || 'Untitled') + rep(e) + '</button>').join('') +
         (evs.length > 3 ? '<button type="button" class="mon-more" data-more="' + key(d) + '">+' + (evs.length - 3) + ' more</button>' : '') + '</div>';
     }
@@ -193,13 +228,13 @@ LiteOS.ready((OS) => {
     const days = Array.from({ length: n }, (_, i) => addDays(start, i));
     const all = events();
     const today = new Date();
-    let head = '<div class="wk-head"><span class="wk-gutter"></span>';
+    let head = '<div class="wk-head"><span class="wk-gutter wk-num">' + (wn() ? 'W' + ICS.weekNumber(weekStart(start)) : '') + '</span>';
     let alld = '<div class="wk-allday"><span class="wk-gutter">All day</span>';
     let cols = '';
     days.forEach((d) => {
       const evs = ICS.onDay(all, d);
       head += '<div class="wk-dh' + (sameDay(d, today) ? ' today' : '') + '"><small>' + esc(d.toLocaleDateString(lang, { weekday: 'short' })) + '</small><b>' + d.getDate() + '</b></div>';
-      alld += '<div class="wk-ad" data-day="' + key(d) + '">' + evs.filter((e) => e.allDay).map((e) => '<button type="button" class="ev-chip allday" data-ev="' + reg(e) + '" style="--c:' + esc(e._cal.cal.color) + '">' + esc(e.title || 'Untitled') + rep(e) + '</button>').join('') + '</div>';
+      alld += '<div class="wk-ad" data-day="' + key(d) + '">' + evs.filter((e) => e.allDay).map((e) => '<button type="button" class="ev-chip allday" data-ev="' + reg(e) + '" aria-label="' + esc(evName(e)) + '" style="--c:' + esc(e._cal.cal.color) + '">' + esc(e.title || 'Untitled') + rep(e) + '</button>').join('') + '</div>';
       cols += '<div class="wk-col' + (sameDay(d, today) ? ' today' : '') + '" data-day="' + key(d) + '">' + layoutDay(d, evs.filter((e) => !e.allDay)) +
         (sameDay(d, today) ? '<span class="wk-now" style="top:' + (mins(today) * HOUR / 60) + 'px"></span>' : '') + '</div>';
     });
@@ -239,7 +274,7 @@ LiteOS.ready((OS) => {
       const top = it.s * HOUR / 60;
       const h = Math.max(18, (it.en - it.s) * HOUR / 60 - 2);
       const short = h < 36;
-      return '<div class="ev-block' + (short ? ' short' : '') + '" data-ev="' + reg(it.e) + '" tabindex="0" role="button" style="--c:' + esc(it.e._cal.cal.color) + ';top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.col / it.cols * 100) + '% + 2px);width:calc(' + (100 / it.cols) + '% - 6px)">' +
+      return '<div class="ev-block' + (short ? ' short' : '') + '" data-ev="' + reg(it.e) + '" tabindex="0" role="button" aria-label="' + esc(evName(it.e)) + '" style="--c:' + esc(it.e._cal.cal.color) + ';top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.col / it.cols * 100) + '% + 2px);width:calc(' + (100 / it.cols) + '% - 6px)">' +
         '<b>' + esc(it.e.title || 'Untitled') + rep(it.e) + '</b>' + (short ? '' : '<small>' + esc(time(it.e.start)) + ' – ' + esc(time(it.e.end)) + (it.e.location ? ', ' + esc(it.e.location) : '') + '</small>') +
         '<span class="ev-grip" aria-hidden="true"></span></div>';
     }).join('');
@@ -252,11 +287,16 @@ LiteOS.ready((OS) => {
   */
   function go(delta) {
     const c = st.cursor;
-    st.cursor = st.view === 'month' ? new Date(c.getFullYear(), c.getMonth() + delta, 1) : addDays(c, delta * (st.view === 'week' ? 7 : 1));
+    if (st.view === 'month' || st.view === 'agenda') {
+      st.cursor = new Date(c.getFullYear(), c.getMonth() + delta, 1);
+      const now = new Date();
+      if (st.view === 'agenda' && st.cursor.getMonth() === now.getMonth() && st.cursor.getFullYear() === now.getFullYear()) st.cursor = day0(now);
+    } else st.cursor = addDays(c, delta * (st.view === 'week' ? 7 : 1));
     st.mini = null;
     render();
   }
   function setView(v) {
+    if (query) closeSearch(false);
     st.view = v;
     try { localStorage.setItem('los.calendar.view', v); } catch (e) { /* not kept */ }
     render();
@@ -289,6 +329,8 @@ LiteOS.ready((OS) => {
 
   $('#main').addEventListener('click', (e) => {
     if (drag && drag.moved) return;
+    const sr = e.target.closest('[data-sr]');
+    if (sr) { const o = byKey(sr.dataset.sr); if (o) { closeSearch(false); st.cursor = day0(o.start); st.mini = null; render(); edit(o, false); } return; }
     const more = e.target.closest('[data-more]');
     if (more) { st.cursor = fromKey(more.dataset.more); setView('day'); return; }
     const ev = e.target.closest('[data-ev]');
@@ -298,8 +340,41 @@ LiteOS.ready((OS) => {
     const ad = e.target.closest('.wk-ad');
     if (ad) { const d = fromKey(ad.dataset.day); edit({ uid: '', title: '', start: d, end: addDays(d, 1), allDay: true, location: '', notes: '' }, true); }
   });
+  /**
+   * The keyboard in the views: arrows move between the month's days, or between events (in the order drawn); Enter
+   * or Space opens an event (or makes one on a day); Delete deletes an event (not one from a subscribed calendar).
+   */
   $('#main').addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-ev]')) { e.preventDefault(); const x = byKey(e.target.dataset.ev); if (x) edit(x, false); }
+    const t = e.target;
+    if (t.matches('[data-sr]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.click(); return; }
+    if (t.matches('[data-ev]')) {
+      const x = byKey(t.dataset.ev);
+      if ((e.key === 'Enter' || e.key === ' ') && x) { e.preventDefault(); edit(x, false); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && x && !readOnly(x._cal)) { e.preventDefault(); remove(x); return; }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && !t.closest('.mon-d')) {
+        e.preventDefault();
+        const all = $$('[data-ev]', $('#main'));
+        const i = all.indexOf(t) + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
+        if (all[i]) all[i].focus();
+        return;
+      }
+    }
+    const cell = t.closest('.mon-d');
+    if (!cell) return;
+    if (t === cell && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); newEvent(fromKey(cell.dataset.day)); return; }
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!step) {
+      /** Tab inside a day reaches its events. */
+      if (e.key === 'Tab' && !e.shiftKey && t === cell) { const ch = $('.ev-chip', cell); if (ch) { e.preventDefault(); ch.focus(); } }
+      return;
+    }
+    e.preventDefault();
+    const d = addDays(fromKey(cell.dataset.day), step);
+    let next = $('.mon-d[data-day="' + key(d) + '"]');
+    if (!next || next.classList.contains('out')) { st.cursor = d; st.mini = null; render(); next = $('.mon-d[data-day="' + key(d) + '"]'); }
+    else st.cursor = d;
+    $$('.mon-d[tabindex="0"]').forEach((x) => { x.tabIndex = -1; });
+    if (next) { next.tabIndex = 0; next.focus(); }
   });
 
   /**
@@ -318,6 +393,7 @@ LiteOS.ready((OS) => {
     if (block) {
       const ev = byKey(block.dataset.ev);
       if (!ev) return;
+      if (readOnly(ev._cal)) { drag = { kind: 'view', ev, x0: e.clientX, y0: e.clientY, moved: false }; e.preventDefault(); $('#main').setPointerCapture(e.pointerId); return; }
       drag = { kind: e.target.closest('.ev-grip') ? 'resize' : 'move', ev, block, col, m0, x0: e.clientX, y0: e.clientY, start: ev.start, end: ev.end, moved: false };
     } else {
       drag = { kind: 'create', col, m0, m1: m0 + 60, x0: e.clientX, y0: e.clientY, moved: false, ghost: null };
@@ -327,7 +403,7 @@ LiteOS.ready((OS) => {
   });
   $('#main').addEventListener('pointermove', (e) => {
     if (!drag) return;
-    if (!drag.moved && Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) < 4) return;
+    if (drag.kind === 'view' || (!drag.moved && Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) < 4)) return;
     drag.moved = true;
     if (drag.kind === 'create') {
       const m = minAt(drag.col, e.clientY);
@@ -390,6 +466,7 @@ LiteOS.ready((OS) => {
   */
   function edit(ev, isNew) {
     closeEditor();
+    if (!isNew && readOnly(ev._cal)) { viewEvent(ev); return; }
     const m = ev.master || null;
     const draft = {
       title: ev.title, start: new Date(ev.start), end: new Date(ev.end), allDay: !!ev.allDay, location: ev.location || '', notes: ev.notes || '',
@@ -400,6 +477,9 @@ LiteOS.ready((OS) => {
     draft.alarms = src ? (src.alarms || []).filter((a) => a.minutes != null).map((a) => a.minutes)
       : (draft.cal.cal.defaultAlarm != null ? [draft.cal.cal.defaultAlarm] : []);
     const keptAlarms = src ? (src.alarms || []).filter((a) => a.minutes == null) : [];
+    /** In another time zone, the times are edited as that zone's clock shows them. */
+    draft.tz = (src && !ev.allDay && ICS.otherZone(src.tz)) ? src.tz : '';
+    if (draft.tz) { draft.start = ICS.toZone(draft.start, draft.tz); draft.end = ICS.toZone(draft.end, draft.tz); }
     const ruleBefore = JSON.stringify(ruleKey(draft.rule));
     /** An all-day event is shown with its last day, and saved with the day after it. */
     if (draft.allDay) draft.end = addDays(draft.end, -1);
@@ -410,6 +490,7 @@ LiteOS.ready((OS) => {
       '<div class="ed-row"><span class="ed-ico">' + ico('clock', 16) + '</span><div class="ed-when">' +
         '<div class="ed-line"><span class="ed-lbl">Starts</span><button type="button" class="btn ed-date" data-f="start"></button><input class="input ed-time" data-f="start" aria-label="Start time"></div>' +
         '<div class="ed-line"><span class="ed-lbl">Ends</span><button type="button" class="btn ed-date" data-f="end"></button><input class="input ed-time" data-f="end" aria-label="End time"></div>' +
+        '<div class="ed-tz"></div>' +
         '<label class="ed-allday"><span>All day</span><button type="button" class="switch" role="switch" aria-checked="false" aria-label="All day"></button></label>' +
       '</div></div>' +
       '<div class="ed-row"><span class="ed-ico">' + ico('repeat', 16) + '</span><button type="button" class="btn ed-pick ed-repeat" aria-haspopup="menu" aria-label="Repeat"></button></div>' +
@@ -437,6 +518,15 @@ LiteOS.ready((OS) => {
         if (document.activeElement !== t) t.value = time(draft[f]);
       });
       $('.ed-repeat', box).innerHTML = '<span>' + esc(describeRule(draft.rule, draft.start)) + '</span>' + caret;
+      const tzBox = $('.ed-tz', box);
+      if (draft.allDay) tzBox.innerHTML = '';
+      else if (draft.tz) {
+        const a = ICS.fromZone(parts(draft.start), draft.tz);
+        const b = ICS.fromZone(parts(draft.end), draft.tz);
+        tzBox.innerHTML = '<div class="ed-line"><span class="ed-lbl">Zone</span><button type="button" class="btn ed-pick ed-zone" aria-haspopup="listbox" aria-label="Time zone"><span>' + esc(zoneLabel(draft.tz, draft.start)) + '</span>' + caret + '</button>' +
+          '<button type="button" class="icon-btn ed-ax ed-tzx" aria-label="Use my time zone" title="Use my time zone">' + ico('x', 14) + '</button></div>' +
+          '<div class="ed-tznote">' + esc(time(a) + ' to ' + (sameDay(a, b) ? '' : longDay(b) + ' ') + time(b) + ' your time' + (sameDay(a, toZoneDay(draft.start)) ? '' : ', ' + longDay(a))) + '</div>';
+      } else tzBox.innerHTML = '<button type="button" class="ed-add ed-tzadd">' + ico('globe', 14) + '<span>Time zone</span></button>';
       $('.ed-cal', box).innerHTML = '<span class="cal-dot" style="background:' + esc(draft.cal.cal.color) + '"></span><span>' + esc(draft.cal.cal.name) + '</span>' + caret;
       $('.ed-alarms', box).innerHTML = draft.alarms.map((mm, i) => '<div class="ed-alarm"><button type="button" class="btn ed-pick" data-a="' + i + '" aria-haspopup="menu" aria-label="Reminder"><span>' + esc(alarmLabel(mm, draft.allDay)) + '</span>' + caret + '</button>' +
         '<button type="button" class="icon-btn ed-ax" data-ax="' + i + '" aria-label="Remove reminder" title="Remove">' + ico('x', 14) + '</button></div>').join('') +
@@ -445,6 +535,18 @@ LiteOS.ready((OS) => {
     paint();
     const err = (msg) => { const p = $('.ed-err', box); p.textContent = msg || ''; p.hidden = !msg; };
     sw.addEventListener('click', () => { draft.allDay = !draft.allDay; paint(); });
+    /** A time zone of its own: the clock times stay as typed, now in that zone; x goes back to this computer's. */
+    $('.ed-tz', box).addEventListener('click', (e) => {
+      if (e.target.closest('.ed-tzx')) {
+        const a = ICS.fromZone(parts(draft.start), draft.tz);
+        const b = ICS.fromZone(parts(draft.end), draft.tz);
+        draft.start = a; draft.end = b; draft.tz = '';
+        paint();
+        return;
+      }
+      const anchor = e.target.closest('.ed-zone, .ed-tzadd');
+      if (anchor) pickZone(anchor, draft.tz, (z) => { draft.tz = z === ICS.LOCAL_ZONE ? '' : z; paint(); });
+    });
     $('.ed-allday span', box).addEventListener('click', () => sw.click());
 
     /** The dates: a month to pick from; moving the start keeps the length. */
@@ -503,11 +605,12 @@ LiteOS.ready((OS) => {
       draft.title = $('.ed-title', box).value.trim();
       draft.location = $('.ed-loc', box).value.trim();
       draft.notes = $('.ed-notes', box).value;
-      const start = draft.allDay ? day0(draft.start) : draft.start;
-      const end = draft.allDay ? addDays(day0(draft.end), 1) : draft.end;
+      const zoned = !draft.allDay && draft.tz;
+      const start = draft.allDay ? day0(draft.start) : zoned ? ICS.fromZone(parts(draft.start), draft.tz) : draft.start;
+      const end = draft.allDay ? addDays(day0(draft.end), 1) : zoned ? ICS.fromZone(parts(draft.end), draft.tz) : draft.end;
       if (end <= start) { err('The event has to end after it starts.'); return; }
       const alarms = [...new Set(draft.alarms)].sort((a, b) => a - b).map((mm) => ({ minutes: mm, edited: true })).concat(keptAlarms);
-      const fields = { title: draft.title, start, end, allDay: draft.allDay, location: draft.location, notes: draft.notes, alarms };
+      const fields = { title: draft.title, start, end, allDay: draft.allDay, location: draft.location, notes: draft.notes, alarms, tz: zoned ? draft.tz : undefined };
       const touched = new Set([draft.cal]);
       if (isNew) {
         draft.cal.cal.events.push(Object.assign({ uid: ICS.uid(), rrule: draft.rule, exdates: [], recurrenceId: null, extra: [] }, fields));
@@ -527,7 +630,7 @@ LiteOS.ready((OS) => {
           } else {
             const s = m.recurrenceId ? findSeries(m) : m;
             if (s) {
-              Object.assign(s, { title: fields.title, location: fields.location, notes: fields.notes, allDay: fields.allDay, alarms: fields.alarms });
+              Object.assign(s, { title: fields.title, location: fields.location, notes: fields.notes, allDay: fields.allDay, alarms: fields.alarms, tz: fields.tz });
               if (!m.recurrenceId) {
                 const ns = new Date(s.start.getTime() + (start - ev.start));
                 s.start = ns;
@@ -586,7 +689,11 @@ LiteOS.ready((OS) => {
     c.cal.events.push(e);
     e._cal = c;
   }
-  const defaultCal = () => st.cals.find((c) => c.path === PERSONAL) || st.cals[0];
+  /** Calendars of one's own, and those subscribed to (read-only copies of a calendar on the web). */
+  const own = () => st.cals.filter((c) => !c.cal.source);
+  const subs = () => st.cals.filter((c) => c.cal.source);
+  const readOnly = (c) => !!(c && c.cal.source);
+  const defaultCal = () => own().find((c) => c.path === PERSONAL) || own()[0];
 
   /** The calendar's text before a change, and putting it back (Undo). */
   const snap = (c) => ICS.stringify(c.cal);
@@ -803,7 +910,15 @@ LiteOS.ready((OS) => {
   $('#calList').addEventListener('click', (e) => {
     const t = e.target.closest('[data-cal-show], [data-cal-more], [data-cal-add]');
     if (!t) return;
-    if (t.hasAttribute('data-cal-add')) { addCalendar(); return; }
+    if (t.hasAttribute('data-cal-add')) {
+      const r = t.getBoundingClientRect();
+      OS.menu([
+        { label: 'New calendar…', icon: 'plus', action: addCalendar },
+        { label: 'Subscribe from the web…', icon: 'globe', action: () => subscribe() },
+        { label: 'Import an .ics file…', icon: 'open', action: pickImport },
+      ], { x: r.left, y: r.bottom + 2 });
+      return;
+    }
     const c = st.cals.find((x) => x.path === t.dataset.calShow || x.path === t.dataset.calMore);
     if (!c) return;
     if (t.hasAttribute('data-cal-show')) {
@@ -813,13 +928,26 @@ LiteOS.ready((OS) => {
       return;
     }
     const r = t.getBoundingClientRect();
+    const colours = { label: 'Colour', icon: 'palette', items: COLORS.map(([hex, name]) => ({ label: name, checked: c.cal.color.toUpperCase() === hex, action: async () => { c.cal.color = hex; await commit(c); render(); } })) };
+    if (readOnly(c)) {
+      OS.menu([
+        { label: 'Refresh now', icon: 'reload', disabled: !!c.busy, action: () => refresh(c, true) },
+        { label: 'Rename…', icon: 'rename', action: () => renameCalendar(c) },
+        colours,
+        { label: 'Copy web address', icon: 'link', action: () => copyAddress(c) },
+        { label: 'Export…', icon: 'download', action: () => exportCalendar(c) },
+        'sep',
+        { label: 'Unsubscribe', icon: 'trash', action: () => deleteCalendar(c) },
+      ], { x: r.left, y: r.bottom + 2 });
+      return;
+    }
     OS.menu([
       { label: 'Rename…', icon: 'rename', action: () => renameCalendar(c) },
       { label: 'Colour', icon: 'palette', items: COLORS.map(([hex, name]) => ({ label: name, checked: c.cal.color.toUpperCase() === hex, action: async () => { c.cal.color = hex; await commit(c); render(); } })) },
       { label: 'Default reminder', icon: 'bell', items: alarmChoices(false).map(([v, label]) => ({ label, checked: (c.cal.defaultAlarm == null ? null : c.cal.defaultAlarm) === v, action: async () => { c.cal.defaultAlarm = v; await commit(c); } })) },
       { label: 'Export…', icon: 'download', action: () => exportCalendar(c) },
       'sep',
-      { label: 'Delete calendar', icon: 'trash', disabled: st.cals.length < 2, action: () => deleteCalendar(c) },
+      { label: 'Delete calendar', icon: 'trash', disabled: own().length < 2, action: () => deleteCalendar(c) },
     ], { x: r.left, y: r.bottom + 2 });
   });
   async function renameCalendar(c) {
@@ -835,12 +963,21 @@ LiteOS.ready((OS) => {
     try { await OS.fs.write(/\.ics$/i.test(path) ? path : path + '.ics', ICS.stringify(c.cal)); OS.notify('Saved as ' + String(path).split('/').pop() + '.', { type: 'success', title: 'Calendar exported' }); } catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t export' }); }
   }
   async function deleteCalendar(c) {
-    const ok = await OS.dialog.confirm({ title: 'Delete “' + c.cal.name + '”?', message: 'Its ' + c.cal.events.length + (c.cal.events.length === 1 ? ' event goes' : ' events go') + ' to the Trash with it. You can restore it from there.', okLabel: 'Delete calendar', danger: true });
+    const ok = readOnly(c)
+      ? await OS.dialog.confirm({ title: 'Unsubscribe from “' + c.cal.name + '”?', message: 'Its events leave your calendar. The copy goes to the Trash, and you can subscribe again at any time.', okLabel: 'Unsubscribe', danger: true })
+      : await OS.dialog.confirm({ title: 'Delete “' + c.cal.name + '”?', message: 'Its ' + c.cal.events.length + (c.cal.events.length === 1 ? ' event goes' : ' events go') + ' to the Trash with it. You can restore it from there.', okLabel: 'Delete calendar', danger: true });
     if (!ok) return;
     try { if (!c.unsaved) await OS.fs.remove([c.path]); } catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t delete' }); return; }
     st.cals = st.cals.filter((x) => x !== c);
     hidden.delete(c.path); keepHidden();
     render();
+  }
+  /** /Calendar/<name>.ics, with a number when that is taken. */
+  function freePath(name) {
+    const base = String(name).replace(/[\\/<>:"|?*]+/g, ' ').trim() || 'Calendar';
+    let path = DIR + '/' + base + '.ics';
+    for (let i = 2; st.cals.some((x) => x.path.toLowerCase() === path.toLowerCase()); i++) path = DIR + '/' + base + ' ' + i + '.ics';
+    return path;
   }
   /** A new calendar: a name and a colour; it becomes /Calendar/<name>.ics (with a number when that is taken). */
   function addCalendar() {
@@ -860,10 +997,7 @@ LiteOS.ready((OS) => {
       const name = $('.nc-name', wrap).value.trim().slice(0, 100);
       const p = $('.ed-err', wrap);
       if (!name) { p.textContent = 'Give it a name.'; p.hidden = false; return; }
-      const base = name.replace(/[\\/<>:"|?*]+/g, ' ').trim() || 'Calendar';
-      let path = DIR + '/' + base + '.ics';
-      for (let i = 2; st.cals.some((x) => x.path.toLowerCase() === path.toLowerCase()); i++) path = DIR + '/' + base + ' ' + i + '.ics';
-      const c = { path, cal: { name, color, events: [], head: [], tail: [] } };
+      const c = { path: freePath(name), cal: { name, color, events: [], head: [], tail: [] } };
       try { await save(c); } catch (e) { p.textContent = e.message || 'It couldn’t be made.'; p.hidden = false; return; }
       st.cals.push(c);
       close();
@@ -938,8 +1072,9 @@ LiteOS.ready((OS) => {
     el.className = 'pick pick-cal';
     el.setAttribute('role', 'listbox');
     el.setAttribute('aria-label', 'Calendar');
-    el.innerHTML = st.cals.map((c, i) => '<button type="button" role="option" class="pick-c' + (c === cur ? ' on' : '') + '" aria-selected="' + (c === cur) + '" data-i="' + i + '"><span class="cal-dot" style="background:' + esc(c.cal.color) + '"></span><span>' + esc(c.cal.name) + '</span></button>').join('');
-    el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { done(st.cals[+b.dataset.i]); closePicker(); } });
+    const list = own();
+    el.innerHTML = list.map((c, i) => '<button type="button" role="option" class="pick-c' + (c === cur ? ' on' : '') + '" aria-selected="' + (c === cur) + '" data-i="' + i + '"><span class="cal-dot" style="background:' + esc(c.cal.color) + '"></span><span>' + esc(c.cal.name) + '</span></button>').join('');
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { done(list[+b.dataset.i]); closePicker(); } });
     placePicker(el, anchor);
     el.style.minWidth = anchor.getBoundingClientRect().width + 'px';
     picker = { el, anchor };
@@ -968,11 +1103,523 @@ LiteOS.ready((OS) => {
 
   /*
   |--------------------------------------------------------------------------
+  | The agenda: the days ahead as a list
+  |--------------------------------------------------------------------------
+  */
+  /** "Sprint planning, Monday 7 December, 09:00 to 10:00": an event's name for screen readers. */
+  function evName(e) {
+    return (e.title || 'Untitled') + ', ' + e.start.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' }) + ', ' + (e.allDay ? 'all day' : time(e.start) + ' to ' + time(e.end)) + (e.location ? ', ' + e.location : '');
+  }
+  const spanText = (e) => (e.allDay ? 'All day' : time(e.start) + ' to ' + time(e.end));
+  /** One event in the agenda or the search results: its calendar's colour, the title, and when (and where) under it. */
+  function agRow(o, attr, titleHtml, subHtml, cls) {
+    return '<div class="ag-ev' + (cls || '') + '" ' + attr + '="' + reg(o) + '" role="button" tabindex="0" aria-label="' + esc(evName(o)) + '">' +
+      '<span class="cal-sq" style="background:' + esc(o._cal.cal.color) + '"></span>' +
+      '<span class="ag-text"><span class="ag-title">' + titleHtml + rep(o) + '</span><span class="ag-sub">' + subHtml + '</span></span></div>';
+  }
+  /** The days shown in the agenda, from the day it starts on; more are added as it is scrolled to the end. */
+  const AGENDA_STEP = 42;
+  let agendaDays = AGENDA_STEP;
+  let agendaFrom = '';
+  function renderAgenda() {
+    const from = day0(st.cursor);
+    if (agendaFrom !== key(from)) { agendaFrom = key(from); agendaDays = AGENDA_STEP; }
+    const to = addDays(from, agendaDays);
+    const byDay = new Map();
+    ICS.expand(events(), from, to).forEach((o) => {
+      const d = o.start < from ? from : day0(o.start);
+      const k = key(d);
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(o);
+    });
+    const today = day0(new Date());
+    const keys = [...byDay.keys()].sort();
+    let h = '';
+    keys.forEach((k) => {
+      const d = fromKey(k);
+      const label = sameDay(d, today) ? 'Today' : sameDay(d, addDays(today, 1)) ? 'Tomorrow' : '';
+      const full = d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' });
+      /** The date in its own column (the day's number, the weekday and month under it), the events beside it. */
+      h += '<section class="ag-day' + (sameDay(d, today) ? ' today' : '') + '" aria-label="' + esc((label ? label + ', ' : '') + full) + '">' +
+        '<div class="ag-date" aria-hidden="true"><b>' + d.getDate() + '</b><span>' + esc(label || d.toLocaleDateString(lang, { weekday: 'short' })) + '</span><small>' + esc(d.toLocaleDateString(lang, { month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })) + '</small></div>' +
+        '<div class="ag-evs">' + byDay.get(k).sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start)).map((o) => agRow(o, 'data-ev', esc(o.title || 'Untitled'), esc(spanText(o)) + (o.location ? ', ' + esc(o.location) : ''))).join('') + '</div></section>';
+    });
+    const until = addDays(to, -1).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
+    if (!keys.length) h = '<div class="ag-empty"><b>Nothing planned</b><span>No events from ' + esc(from.toLocaleDateString(lang, { day: 'numeric', month: 'long' })) + ' to ' + esc(until) + '.</span></div>';
+    const prev = $('.ag');
+    const keep = prev ? prev.scrollTop : 0;
+    $('#main').innerHTML = '<div class="ag" tabindex="-1">' + h + (keys.length ? '<div class="ag-end">Showing events to ' + esc(until) + '</div>' : '') + '</div>';
+    const ag = $('.ag');
+    ag.scrollTop = keep;
+    /** A sparse list that doesn't fill the view reaches further ahead by itself (up to a year). */
+    if (agendaDays < 365 && ag.scrollHeight <= ag.clientHeight + 40) { agendaDays += AGENDA_STEP; renderAgenda(); return; }
+    ag.addEventListener('scroll', () => {
+      if (agendaDays < 730 && ag.scrollTop + ag.clientHeight > ag.scrollHeight - 200) { agendaDays += AGENDA_STEP; renderAgenda(); }
+    });
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | Search: the calendars shown, a year back and a year ahead
+  |--------------------------------------------------------------------------
+  */
+  let query = '';
+  const bar = $('.cal-bar');
+  function openSearch() {
+    bar.classList.add('searching');
+    $('#searchBox').hidden = false;
+    const inp = $('#searchInput');
+    inp.focus();
+    inp.select();
+  }
+  function closeSearch(draw) {
+    query = '';
+    $('#searchInput').value = '';
+    $('#searchBox').hidden = true;
+    bar.classList.remove('searching');
+    if (draw !== false) render();
+  }
+  const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** The text with the words searched for marked. */
+  function marked(text) {
+    const words = query.split(/\s+/).filter(Boolean).map((w) => reEsc(esc(w)));
+    const out = esc(text);
+    return words.length ? out.replace(new RegExp('(' + words.join('|') + ')', 'gi'), '<mark>$1</mark>') : out;
+  }
+  function renderSearch() {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const now = new Date();
+    const hits = ICS.expand(events(), addDays(now, -366), addDays(now, 366)).filter((o) => {
+      const t = ((o.title || '') + ' ' + (o.location || '') + ' ' + (o.notes || '')).toLowerCase();
+      return words.every((w) => t.includes(w));
+    });
+    /** A series is one result: its next time, or (all past) its last. */
+    const series = new Map();
+    hits.forEach((o) => {
+      const k = o.uid + '|' + (o.master && o.master.recurrenceId ? o.occ.getTime() : '');
+      const cur = series.get(k);
+      const coming = o.end >= now;
+      if (!cur) { series.set(k, o); return; }
+      const curComing = cur.end >= now;
+      if (coming && (!curComing || o.start < cur.start)) series.set(k, o);
+      else if (!coming && !curComing && o.start > cur.start) series.set(k, o);
+    });
+    const list = [...series.values()];
+    const coming = list.filter((o) => o.end >= now).sort((a, b) => a.start - b.start).slice(0, 100);
+    const earlier = list.filter((o) => o.end < now).sort((a, b) => b.start - a.start).slice(0, 50);
+    const row = (o, past) => agRow(o, 'data-sr', marked(o.title || 'Untitled'),
+      esc(o.start.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', year: o.start.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + spanText(o).replace(/^All day$/, 'all day')) + (o.location ? ', ' + marked(o.location) : ''), past ? ' past' : '');
+    const n = coming.length + earlier.length;
+    let h = '<div class="ag" role="region" aria-label="Search results"><div class="sr-count" role="status">' + (n ? n + (n === 1 ? ' event' : ' events') : '') + '</div>';
+    if (!n) h += '<div class="ag-empty"><b>No events found</b><span>Nothing in the calendars shown matches “' + esc(query) + '”.</span></div>';
+    if (coming.length) h += '<h3 class="ag-h">Coming</h3><div class="ag-list">' + coming.map((o) => row(o, false)).join('') + '</div>';
+    if (earlier.length) h += '<h3 class="ag-h">Earlier</h3><div class="ag-list">' + earlier.map((o) => row(o, true)).join('') + '</div>';
+    $('#main').innerHTML = h + '</div>';
+  }
+  $('#searchBtn').addEventListener('click', openSearch);
+  $('#searchClear').addEventListener('click', () => closeSearch());
+  $('#searchInput').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
+  $('#searchInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); $('#searchBtn').focus(); }
+    if (e.key === 'ArrowDown') { const f = $('[data-sr]'); if (f) { e.preventDefault(); f.focus(); } }
+  });
+  $('#viewBtn').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    OS.menu(VIEWS.map(([v, label, k]) => ({ label, key: k, checked: st.view === v, action: () => setView(v) })), { x: r.left, y: r.bottom + 2 });
+  });
+  narrow.addEventListener('change', () => render());
+
+  /*
+  |--------------------------------------------------------------------------
+  | Time zones: their names, and picking one
+  |--------------------------------------------------------------------------
+  */
+  const parts = (d) => [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()];
+  /** The day the zone's clock shows, as a local date (for comparing with a local day). */
+  const toZoneDay = (d) => day0(d);
+  const ZONES = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'Europe/London', 'Europe/Paris', 'Africa/Nairobi', 'Africa/Lagos', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Tokyo', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney']; } })();
+  function zoneOffset(tz, at) {
+    try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(at || new Date()).find((x) => x.type === 'timeZoneName').value; } catch (e) { return ''; }
+  }
+  /** "London (GMT)", "New York (GMT-5)". */
+  function zoneLabel(tz, at) {
+    const city = String(tz).split('/').pop().replace(/_/g, ' ');
+    const off = zoneOffset(tz, at);
+    return city + (off ? ' (' + off + ')' : '');
+  }
+  function pickZone(anchor, cur, done) {
+    if (picker && picker.anchor === anchor) { closePicker(); return; }
+    closePicker();
+    const el = document.createElement('div');
+    el.className = 'pick pick-zone';
+    el.innerHTML = '<input class="input pz-q" type="text" placeholder="Search a city or zone" aria-label="Search time zones"><div class="pz-list" role="listbox" aria-label="Time zones"></div>';
+    const fill = () => {
+      const q = $('.pz-q', el).value.trim().toLowerCase().replace(/\s+/g, '_');
+      const list = [ICS.LOCAL_ZONE].concat(ZONES.filter((z) => z !== ICS.LOCAL_ZONE)).filter((z) => !q || z.toLowerCase().includes(q)).slice(0, 150);
+      $('.pz-list', el).innerHTML = list.map((z) => '<button type="button" role="option" class="pick-c' + (z === (cur || ICS.LOCAL_ZONE) ? ' on' : '') + '" data-z="' + esc(z) + '"><span>' + esc(zoneLabel(z)) + '</span><small>' + esc(z === ICS.LOCAL_ZONE ? 'Your time zone' : z.split('/').slice(0, -1).join(' / ').replace(/_/g, ' ')) + '</small></button>').join('') ||
+        '<div class="pz-none">No time zone matches</div>';
+    };
+    fill();
+    $('.pz-q', el).addEventListener('input', fill);
+    $('.pz-q', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') { const f = $('[data-z]', el); if (f) { e.preventDefault(); f.click(); } } });
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-z]'); if (b) { done(b.dataset.z); closePicker(); } });
+    placePicker(el, anchor);
+    picker = { el, anchor };
+    setTimeout(() => $('.pz-q', el).focus(), 0);
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | Printing: a day, week, month or the agenda, black on white
+  |--------------------------------------------------------------------------
+  */
+  function printDialog() {
+    let what = st.view;
+    let from = new Date(st.cursor);
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-wrap';
+    const shownCals = st.cals.filter((c) => !hidden.has(c.path));
+    wrap.innerHTML = '<div class="ed ed-small" role="dialog" aria-modal="true" aria-labelledby="prT"><h2 class="ed-h" id="prT">Print</h2>' +
+      '<div class="pr-row"><span class="ed-lbl">Print</span><span class="cal-views pr-what" role="radiogroup" aria-label="What to print">' + VIEWS.map(([v, label]) => '<button type="button" role="radio" data-w="' + v + '">' + label + '</button>').join('') + '</span></div>' +
+      '<div class="pr-row"><span class="ed-lbl">Starting</span><button type="button" class="btn ed-date pr-from"></button></div>' +
+      '<div class="pr-row"><span class="ed-lbl">Calendars</span><span class="pr-cals">The ones shown (' + shownCals.length + ')</span></div>' +
+      '<div class="ed-actions"><span class="spacer"></span><button type="button" class="btn ed-cancel">Cancel</button><button type="button" class="btn btn-primary ed-ok">Print</button></div></div>';
+    document.body.appendChild(wrap);
+    const startOf = () => (what === 'week' ? weekStart(from) : what === 'month' ? new Date(from.getFullYear(), from.getMonth(), 1) : day0(from));
+    const paint = () => {
+      $$('[data-w]', wrap).forEach((b) => { const on = b.dataset.w === what; b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); });
+      $('.pr-from', wrap).textContent = what === 'month' ? startOf().toLocaleDateString(lang, { month: 'long', year: 'numeric' }) : startOf().toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    };
+    paint();
+    $('.pr-what', wrap).addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { what = b.dataset.w; paint(); } });
+    $('.pr-from', wrap).addEventListener('click', (e) => pickDate(e.currentTarget, from, (d) => { from = d; paint(); }));
+    const close = () => { closePicker(); wrap.remove(); };
+    $('.ed-cancel', wrap).addEventListener('click', close);
+    $('.ed-ok', wrap).addEventListener('click', () => { const a = startOf(); close(); printOut(what, a); });
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+    wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(); });
+    setTimeout(() => $('.ed-ok', wrap).focus(), 0);
+  }
+  /** Builds the page to print (#printArea, shown only when printing) and opens the browser's print dialog. */
+  function printOut(what, a) {
+    const all = events();
+    const line = (e, inMonth) => '<div class="pe">' + (e.allDay && inMonth ? '' : '<span class="pe-t">' + esc(e.allDay ? 'All day' : time(e.start)) + '</span> ') + esc(e.title || 'Untitled') + (e.location ? ' <span class="pe-l">(' + esc(e.location) + ')</span>' : '') + '</div>';
+    const dayList = (d, full) => { const evs = ICS.onDay(all, d); return evs.length ? evs.map((e) => line(e, !full)).join('') : (full ? '<div class="pe pe-none">No events</div>' : ''); };
+    const names = st.cals.filter((c) => !hidden.has(c.path)).map((c) => c.cal.name).join(', ');
+    let title = '';
+    let body = '';
+    if (what === 'month') {
+      const start = weekStart(a);
+      title = a.toLocaleDateString(lang, { month: 'long', year: 'numeric' });
+      body = '<table class="pm"><thead><tr>' + Array.from({ length: 7 }, (_, i) => '<th>' + esc(addDays(start, i).toLocaleDateString(lang, { weekday: 'short' })) + '</th>').join('') + '</tr></thead><tbody>';
+      for (let w = 0; w < 6; w++) {
+        const first = addDays(start, w * 7);
+        if (w === 5 && first.getMonth() !== a.getMonth()) break;
+        body += '<tr>' + Array.from({ length: 7 }, (_, i) => { const d = addDays(first, i); return '<td class="' + (d.getMonth() !== a.getMonth() ? 'out' : '') + '"><div class="pd">' + d.getDate() + '</div>' + dayList(d, false) + '</td>'; }).join('') + '</tr>';
+      }
+      body += '</tbody></table>';
+    } else if (what === 'week' || what === 'day') {
+      const n = what === 'week' ? 7 : 1;
+      const end = addDays(a, n - 1);
+      title = n === 1 ? a.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : a.toLocaleDateString(lang, { day: 'numeric', month: 'short' }) + ' to ' + end.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' });
+      body = '<table class="pw"><tbody><tr>' + Array.from({ length: n }, (_, i) => { const d = addDays(a, i); return '<td><div class="pd">' + esc(d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric' })) + '</div>' + dayList(d, true) + '</td>'; }).join('') + '</tr></tbody></table>';
+    } else {
+      const end = addDays(a, 27);
+      title = 'Agenda, ' + a.toLocaleDateString(lang, { day: 'numeric', month: 'short' }) + ' to ' + end.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' });
+      for (let i = 0; i < 28; i++) {
+        const d = addDays(a, i);
+        const evs = ICS.onDay(all, d);
+        if (evs.length) body += '<div class="pa"><div class="pd">' + esc(d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' + evs.map((e) => '<div class="pe"><span class="pe-t pe-w">' + esc(spanText(e)) + '</span> ' + esc(e.title || 'Untitled') + (e.location ? ' <span class="pe-l">(' + esc(e.location) + ')</span>' : '') + '</div>').join('') + '</div>';
+      }
+      if (!body) body = '<p>No events.</p>';
+    }
+    let area = $('#printArea');
+    if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+    area.className = 'pr-' + what;
+    area.innerHTML = '<h1>' + esc(title) + '</h1><p class="pr-sub">' + esc(names) + '</p>' + body;
+    setTimeout(() => window.print(), 50);
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | A subscribed calendar's event: read, or copied into one's own
+  |--------------------------------------------------------------------------
+  */
+  const longDay = (d) => d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'long' });
+  function whenText(o) {
+    if (o.allDay) {
+      const last = addDays(o.end, -1);
+      return longDay(o.start) + (last > o.start ? ' to ' + longDay(last) : '') + ', all day';
+    }
+    return longDay(o.start) + ', ' + time(o.start) + ' to ' + (sameDay(o.start, o.end) ? '' : longDay(o.end) + ' ') + time(o.end);
+  }
+  function ago(t) {
+    const m = Math.round((Date.now() - t) / 60000);
+    if (!t) return 'not yet';
+    if (m < 1) return 'just now';
+    if (m < 60) return m + (m === 1 ? ' minute ago' : ' minutes ago');
+    const h = Math.round(m / 60);
+    if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    const d = Math.round(h / 24);
+    return d + (d === 1 ? ' day ago' : ' days ago');
+  }
+  function viewEvent(o) {
+    const c = o._cal;
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-wrap';
+    wrap.innerHTML = '<div class="ed ed-small ed-ro" role="dialog" aria-modal="true" aria-labelledby="roT">' +
+      '<div><h2 class="ed-h" id="roT">' + esc(o.title || 'Event') + '</h2><p class="ed-sub">' + esc(whenText(o)) + '</p></div>' +
+      (o.location ? '<div class="ro-line">' + ico('pin', 16) + '<span>' + esc(o.location) + '</span></div>' : '') +
+      (o.notes ? '<div class="ro-line ro-notes">' + ico('note', 16) + '<span>' + esc(o.notes) + '</span></div>' : '') +
+      '<div class="ro-src"><span class="cal-sq" style="background:' + esc(c.cal.color) + '"></span><span>' + esc(c.cal.name) + ', subscribed. Updated ' + esc(ago(c.cal.updated)) + '</span></div>' +
+      '<div class="ed-actions"><span class="spacer"></span><button type="button" class="btn ro-copy" aria-haspopup="menu">Copy to a calendar</button><button type="button" class="btn btn-primary ed-cancel">Close</button></div></div>';
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    $('.ed-cancel', wrap).addEventListener('click', close);
+    $('.ro-copy', wrap).addEventListener('click', (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      OS.menu(own().map((t) => ({ label: t.cal.name, action: async () => {
+        t.cal.events.push({ uid: ICS.uid(), title: o.title, start: new Date(o.start), end: new Date(o.end), allDay: !!o.allDay, location: o.location || '', notes: o.notes || '', rrule: null, exdates: [], recurrenceId: null, alarms: [], extra: [] });
+        await commit(t);
+        close();
+        render();
+        OS.notify('“' + (o.title || 'Event') + '” is now in ' + t.cal.name + ', where you can change it.', { type: 'success', title: 'Copied' });
+      } })), { x: r.left, y: r.bottom + 2 });
+    });
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+    wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(); });
+    setTimeout(() => $('.ed-cancel', wrap).focus(), 0);
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | Getting events in: an .ics into a calendar, or as a new one
+  |--------------------------------------------------------------------------
+  */
+  async function pickImport() {
+    const path = await OS.dialog.open({ title: 'Import a calendar', accept: ['ics'], startIn: '/Downloads' });
+    if (path) importFile(path);
+  }
+  async function importFile(path) {
+    const name = String(path).split('/').pop();
+    const mine = st.cals.find((c) => c.path.toLowerCase() === String(path).toLowerCase());
+    if (mine) { if (hidden.has(mine.path)) { hidden.delete(mine.path); keepHidden(); render(); } return; }
+    let cal;
+    try { cal = ICS.parse((await OS.fs.read(path, { track: false })).content); } catch (e) { OS.notify(e.message || 'It couldn’t be read.', { type: 'error', title: 'Couldn’t open ' + name }); return; }
+    const evs = cal.events.filter((e) => e.start);
+    if (!evs.length) { OS.notify('There are no events in ' + name + '.', { title: 'Nothing to add' }); return; }
+    const masters = evs.filter((e) => !e.recurrenceId);
+    const repeating = masters.filter((e) => e.rrule).length;
+    const newName = (cal.name || name.replace(/\.ics$/i, '')).slice(0, 100);
+    let target = defaultCal();
+    let asNew = false;
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-wrap';
+    const first = evs.slice().sort((a, b) => a.start - b.start);
+    const evLine = (e) => '<div class="im-ev"><span class="im-when">' + esc(e.allDay ? longDay(e.start) : longDay(e.start) + ', ' + time(e.start)) + '</span><span class="im-title">' + esc(e.title || 'Event') + '</span>' + (e.rrule ? '<span class="im-rep" title="Repeats">' + ico('repeat', 12) + '</span>' : '') + '</div>';
+    wrap.innerHTML = '<div class="ed ed-im" role="dialog" aria-modal="true" aria-labelledby="imT">' +
+      '<div><h2 class="ed-h" id="imT">Add events from ' + esc(name) + '</h2><p class="ed-sub">' + masters.length + (masters.length === 1 ? ' event' : ' events') + (repeating ? ', ' + repeating + ' of them repeating' : '') + '</p></div>' +
+      '<div class="im-opts" role="radiogroup" aria-label="Where they go">' +
+        '<div class="im-opt" data-o="add" role="radio" tabindex="0"><span class="im-rad"></span><div class="im-body"><div>Add to a calendar</div><button type="button" class="btn ed-pick im-cal" aria-haspopup="listbox" aria-label="Calendar"></button><div class="im-note"></div></div></div>' +
+        '<div class="im-opt" data-o="new" role="radio" tabindex="-1"><span class="im-rad"></span><div class="im-body"><div>Keep as a new calendar, ' + esc(newName) + '</div><div class="im-note">Saved as ' + esc(freePath(newName)) + '</div></div></div>' +
+      '</div>' +
+      '<div class="im-h">Events</div><div class="im-list">' + first.slice(0, 3).map(evLine).join('') + (first.length > 3 ? '<div class="im-ev im-more">and ' + (first.length - 3) + ' more</div>' : '') + '</div>' +
+      '<p class="ed-err" role="alert" hidden></p>' +
+      '<div class="ed-actions"><span class="spacer"></span><button type="button" class="btn ed-cancel">Cancel</button><button type="button" class="btn btn-primary ed-ok">Add ' + masters.length + (masters.length === 1 ? ' event' : ' events') + '</button></div></div>';
+    document.body.appendChild(wrap);
+    const caret = '<span class="ed-caret">' + ico('down', 12) + '</span>';
+    const uids = new Set(evs.map((e) => e.uid).filter(Boolean));
+    const masterUids = new Set(masters.map((e) => e.uid).filter(Boolean));
+    /** How many of them the calendar has already (by UID): those are replaced, not added twice. */
+    const already = () => (asNew ? 0 : new Set(target.cal.events.filter((e) => masterUids.has(e.uid)).map((e) => e.uid)).size);
+    const plural = (n) => n + (n === 1 ? ' event' : ' events');
+    const paint = () => {
+      $$('.im-opt', wrap).forEach((o) => { const on = (o.dataset.o === 'new') === asNew; o.classList.toggle('on', on); o.setAttribute('aria-checked', String(on)); o.tabIndex = on ? 0 : -1; });
+      $('.im-cal', wrap).innerHTML = '<span class="cal-sq" style="background:' + esc(target.cal.color) + '"></span><span>' + esc(target.cal.name) + '</span>' + caret;
+      const there = new Set(target.cal.events.filter((e) => masterUids.has(e.uid)).map((e) => e.uid)).size;
+      $('.im-opt[data-o="add"] .im-note', wrap).textContent = there ? (there === 1 ? '1 is already there and will be updated' : there + ' are already there and will be updated') : '';
+      const upd = already();
+      $('.ed-ok', wrap).textContent = upd === masters.length ? 'Update ' + plural(upd) : 'Add ' + plural(masters.length - upd) + (upd ? ', update ' + upd : '');
+    };
+    paint();
+    $('.im-opts', wrap).addEventListener('click', (e) => {
+      if (e.target.closest('.im-cal')) { asNew = false; paint(); pickCal(e.target.closest('.im-cal'), target, (c) => { target = c; paint(); }); return; }
+      const o = e.target.closest('.im-opt');
+      if (o) { asNew = o.dataset.o === 'new'; paint(); }
+    });
+    $('.im-opts', wrap).addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); asNew = !asNew; paint(); $('.im-opt.on', wrap).focus(); }
+    });
+    const close = () => { closePicker(); wrap.remove(); };
+    const ok = async () => {
+      const err = $('.ed-err', wrap);
+      try {
+        if (asNew) {
+          delete cal.source;
+          cal.name = newName;
+          if (!cal.color) cal.color = COLORS[st.cals.length % COLORS.length][0];
+          const c = { path: freePath(newName), cal };
+          await save(c);
+          st.cals.push(c);
+          target = c;
+        } else {
+          const upd = already();
+          const snapBefore = snap(target);
+          target.cal.events = target.cal.events.filter((e) => !uids.has(e.uid)).concat(evs.map((e) => { delete e._cal; if (!e.uid) e.uid = ICS.uid(); return e; }));
+          await save(target);
+          const t = target;
+          const added = masters.length - upd;
+          const msg = (added ? plural(added) + ' added' : '') + (added && upd ? ' and ' : '') + (upd ? plural(upd) + ' updated' : '') + ' in ' + t.cal.name + '.';
+          OS.notify(msg.charAt(0).toUpperCase() + msg.slice(1), { title: added ? 'Events added' : 'Events updated', actions: [{ label: 'Undo', action: () => restore(t, snapBefore) }] });
+        }
+      } catch (e) { err.textContent = e.message || 'They couldn’t be added.'; err.hidden = false; return; }
+      hidden.delete(target.path); keepHidden();
+      close();
+      const soon = first.find((e) => e.end >= new Date()) || first[0];
+      st.cursor = day0(soon.start); st.mini = null;
+      render();
+    };
+    $('.ed-cancel', wrap).addEventListener('click', close);
+    $('.ed-ok', wrap).addEventListener('click', ok);
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+    wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(); });
+    setTimeout(() => $('.ed-ok', wrap).focus(), 0);
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | Subscriptions: a calendar on the web, kept as a copy and refreshed
+  |--------------------------------------------------------------------------
+  */
+  const REFRESH = [[1, 'Every hour'], [6, 'Every 6 hours'], [24, 'Every day']];
+  const normalUrl = (u) => String(u).trim().replace(/^webcals?:\/\//i, 'https://');
+  /** The calendar at an address, through the server: its parsed text. */
+  async function fetchCal(url) {
+    const r = await OS.api('net.calendar', undefined, { url });
+    return ICS.parse(r.content);
+  }
+  function subscribe() {
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-wrap';
+    let color = COLORS[(st.cals.length + 4) % COLORS.length][0];
+    let every = 6;
+    wrap.innerHTML = '<div class="ed ed-sub-dlg" role="dialog" aria-modal="true" aria-labelledby="sbT"><div><h2 class="ed-h" id="sbT">Subscribe to a calendar</h2><p class="ed-sub">Read-only; it updates by itself</p></div>' +
+      '<label class="sb-f"><span>Web address</span><input class="input sb-url" type="url" placeholder="https://example.org/holidays.ics" spellcheck="false" autocomplete="off"></label>' +
+      '<label class="sb-f"><span>Name</span><input class="input sb-name" type="text" placeholder="The calendar’s own name" maxlength="100"></label>' +
+      '<div class="sb-f"><span>Colour</span><div class="nc-colors" role="group" aria-label="Colour"></div></div>' +
+      '<div class="sb-f"><span>Refresh</span><button type="button" class="btn ed-pick sb-every" aria-haspopup="menu"></button></div>' +
+      '<p class="ed-err" role="alert" hidden></p>' +
+      '<div class="ed-actions"><span class="spacer"></span><button type="button" class="btn ed-cancel">Cancel</button><button type="button" class="btn btn-primary ed-ok">Subscribe</button></div></div>';
+    document.body.appendChild(wrap);
+    const caret = '<span class="ed-caret">' + ico('down', 12) + '</span>';
+    const paint = () => {
+      $('.nc-colors', wrap).innerHTML = COLORS.map(([hex, name]) => '<button type="button" class="nc-c' + (hex === color ? ' on' : '') + '" data-c="' + hex + '" style="background:' + hex + '" aria-label="' + name + '" aria-pressed="' + (hex === color) + '"></button>').join('');
+      $('.sb-every', wrap).innerHTML = '<span>' + REFRESH.find((x) => x[0] === every)[1] + '</span>' + caret;
+    };
+    paint();
+    $('.nc-colors', wrap).addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { color = b.dataset.c; paint(); } });
+    $('.sb-every', wrap).addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); OS.menu(REFRESH.map(([h, label]) => ({ label, checked: h === every, action: () => { every = h; paint(); } })), { x: r.left, y: r.bottom + 2 }); });
+    const close = () => wrap.remove();
+    const err = (m) => { const p = $('.ed-err', wrap); p.textContent = m || ''; p.hidden = !m; };
+    let busy = false;
+    const ok = async () => {
+      if (busy) return;
+      const url = normalUrl($('.sb-url', wrap).value);
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) { err('Enter the calendar’s web address. It starts with https:// or webcal://.'); return; }
+      if (subs().some((c) => c.cal.source === url)) { err('You’re already subscribed to that calendar.'); return; }
+      busy = true; err('');
+      const b = $('.ed-ok', wrap);
+      b.disabled = true; b.textContent = 'Subscribing…';
+      try {
+        const cal = await fetchCal(url);
+        let host = '';
+        try { host = new URL(url).hostname; } catch (e) { /* no host */ }
+        cal.name = ($('.sb-name', wrap).value.trim() || cal.name || host || 'Subscribed').slice(0, 100);
+        Object.assign(cal, { color, source: url, refresh: every, updated: Date.now(), defaultAlarm: null });
+        const c = { path: freePath(cal.name), cal };
+        await save(c);
+        st.cals.push(c);
+        close();
+        render();
+        OS.notify(cal.events.length + (cal.events.length === 1 ? ' event' : ' events') + ' from ' + cal.name + ' are in your calendar. It refreshes ' + REFRESH.find((x) => x[0] === every)[1].toLowerCase() + '.', { type: 'success', title: 'Subscribed' });
+      } catch (e) {
+        err(e.message || 'That calendar couldn’t be read.');
+        b.disabled = false; b.textContent = 'Subscribe';
+        busy = false;
+      }
+    };
+    $('.ed-cancel', wrap).addEventListener('click', close);
+    $('.ed-ok', wrap).addEventListener('click', ok);
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); ok(); } });
+    wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(); });
+    setTimeout(() => $('.sb-url', wrap).focus(), 0);
+  }
+  /** Reads a subscribed calendar again: its events are replaced, its name, colour and address kept. */
+  async function refresh(c, asked) {
+    if (c.busy) return;
+    c.busy = true;
+    renderCals();
+    try {
+      const fresh = await fetchCal(c.cal.source);
+      c.cal.events = fresh.events;
+      c.cal.head = fresh.head;
+      c.cal.tail = fresh.tail;
+      c.cal.updated = Date.now();
+      await save(c);
+      if (asked) OS.notify(c.cal.name + ' is up to date.', { title: 'Refreshed' });
+    } catch (e) {
+      if (asked) OS.notify(e.message || 'It couldn’t be read.', { type: 'error', title: 'Couldn’t refresh ' + c.cal.name });
+    }
+    c.busy = false;
+    render();
+  }
+  /** Those due a refresh (on opening, and every quarter hour while Calendar is open). */
+  function refreshDue() {
+    subs().filter((c) => Date.now() - (c.cal.updated || 0) > (c.cal.refresh || 6) * 3600000).forEach((c) => refresh(c, false));
+  }
+  async function copyAddress(c) {
+    try { await navigator.clipboard.writeText(c.cal.source); OS.notify('The web address is on the clipboard.', { title: 'Copied' }); } catch (e) { OS.dialog.prompt({ title: 'Web address', label: c.cal.name, value: c.cal.source, okLabel: 'Done' }); }
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | The menu bar
+  |--------------------------------------------------------------------------
+  */
+  function setMenus() {
+    if (!OS.win.setMenus) return;
+    const view = (v, label, k) => ({ label, key: k, checked: st.view === v, action: () => setView(v) });
+    OS.win.setMenus([
+      { label: 'File', items: [
+        { label: 'New event', icon: 'plus', key: 'Ctrl+N', action: () => newEvent(st.cursor) },
+        { label: 'New calendar…', action: addCalendar },
+        'sep',
+        { label: 'Import…', icon: 'open', action: pickImport },
+        { label: 'Subscribe from the web…', icon: 'globe', action: () => subscribe() },
+        { label: 'Export', icon: 'download', items: st.cals.map((c) => ({ label: c.cal.name + '…', action: () => exportCalendar(c) })) },
+        'sep',
+        { label: 'Print…', key: 'Ctrl+P', action: printDialog },
+      ] },
+      { label: 'View', items: VIEWS.map(([v, label, k]) => view(v, label, k)).concat([
+        'sep',
+        { label: 'Today', key: 'T', action: () => { st.cursor = day0(new Date()); st.mini = null; render(); } },
+        { label: 'Search…', icon: 'search', key: 'Ctrl+F', action: openSearch },
+        { label: 'Week numbers', checked: wn(), action: () => OS.saveSettings ? OS.saveSettings({ weekNumbers: !wn() }) : null },
+      ]) },
+    ]);
+  }
+
+  /*
+  |--------------------------------------------------------------------------
   | Keys, the date it was opened with, and starting
   |--------------------------------------------------------------------------
   */
   document.addEventListener('keydown', (e) => {
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+    if (ctrl && e.key.toLowerCase() === 'f' && !$('.ed-wrap')) { e.preventDefault(); openSearch(); return; }
+    if (ctrl && e.key.toLowerCase() === 'p' && !$('.ed-wrap')) { e.preventDefault(); printDialog(); return; }
     if ($('.ed-wrap') || e.target.closest('input, textarea')) return;
+    if (e.key === 'Escape' && query) { closeSearch(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newEvent(st.cursor); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 't') { st.cursor = day0(new Date()); st.mini = null; render(); }
@@ -981,6 +1628,7 @@ LiteOS.ready((OS) => {
     else if (e.key === 'd') setView('day');
     else if (e.key === 'w') setView('week');
     else if (e.key === 'm') setView('month');
+    else if (e.key === 'a') setView('agenda');
   });
 
   /** Opened with a date (the calendar flyout, an event in it): that day. */
@@ -991,11 +1639,24 @@ LiteOS.ready((OS) => {
     st.view = 'day';
     return true;
   }
-  OS.win.onArgs((args) => { if (openDate(args)) { load(); } });
-  openDate(OS.args);
+  /** Opened with an .ics (from Files): its events, to add. */
+  const isIcs = (a) => a && typeof a.path === 'string' && /\.ics$/i.test(a.path);
+  OS.win.onArgs(async (args) => {
+    if (openDate(args)) await load();
+    if (isIcs(args)) { await ready; importFile(args.path); }
+  });
+  /** Put back as it was when LiteOS starts again: the view and the day; otherwise the date it was opened with. */
+  OS.win.keepState(() => ({ view: st.view, date: key(st.cursor) }));
+  const back = OS.win.restored;
+  if (back && back.date) openDate({ date: back.date });
+  else openDate(OS.args);
+  if (back && isView(back.view)) st.view = back.view;
   /** The line at the time now moves on with the clock; settings (the 24-hour clock) redraw the view. */
   setInterval(() => { if (st.view !== 'month' && !drag && !$('.ed-wrap')) { const n = $('.wk-now'); if (n) n.style.top = (mins(new Date()) * HOUR / 60) + 'px'; } }, 60000);
   OS.onSettings(() => render());
   render();
-  load();
+  const ready = load();
+  /** A window put back when LiteOS starts again (OS.win.restored) doesn't ask about its file a second time. */
+  ready.then(() => { if (isIcs(OS.args) && !OS.win.restored) importFile(OS.args.path); refreshDue(); });
+  setInterval(refreshDue, 15 * 60000);
 });

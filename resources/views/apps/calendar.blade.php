@@ -18,12 +18,20 @@
       <button type="button" class="icon-btn" id="nextBtn" aria-label="Next"></button>
     </span>
     <h1 class="cal-period" id="period"></h1>
+    <label class="cal-search" id="searchBox" hidden>
+      <span class="cal-search-ico" id="searchIco" aria-hidden="true"></span>
+      <input type="search" id="searchInput" placeholder="Search events" aria-label="Search events" autocomplete="off" spellcheck="false">
+      <button type="button" class="icon-btn" id="searchClear" aria-label="Close search" title="Close search (Esc)"></button>
+    </label>
     <span class="spacer"></span>
+    <button type="button" class="icon-btn cal-searchbtn" id="searchBtn" aria-label="Search events" title="Search (Ctrl+F)"></button>
     <span class="cal-views" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="day">Day</button>
       <button type="button" role="tab" data-view="week">Week</button>
       <button type="button" role="tab" data-view="month">Month</button>
+      <button type="button" role="tab" data-view="agenda">Agenda</button>
     </span>
+    <button type="button" class="btn cal-viewbtn" id="viewBtn" aria-haspopup="menu" aria-label="View"></button>
   </div>
   <div class="cal-body">
     <aside class="cal-side">

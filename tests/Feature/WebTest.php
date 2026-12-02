@@ -13,9 +13,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// The Browser's and Live TV's server side (/os/net/*): downloads into the drive, the frame check and the stream
-// relay, and the guard that keeps all three away from local network addresses. DNS is replaced so nothing here
-// depends on the network: *.lan names resolve to a private address, everything else to a public one.
+/**
+ * WebTest
+ *
+ * The Browser's and Live TV's server side (/os/net/*): downloads into the drive, the frame check and the stream
+ * relay, and the guard that keeps all three away from local network addresses. DNS is replaced so nothing here
+ * depends on the network: *.lan names resolve to a private address, everything else to a public one.
+ */
 class WebTest extends TestCase
 {
     use RefreshDatabase;
@@ -40,7 +44,11 @@ class WebTest extends TestCase
         parent::tearDown();
     }
 
-    // ------------------------------------------------------------ downloads
+    /*
+    |--------------------------------------------------------------------------
+    | Downloads
+    |--------------------------------------------------------------------------
+    */
 
     public function test_a_download_is_saved_into_downloads_under_the_name_the_site_gives(): void
     {
@@ -79,6 +87,9 @@ class WebTest extends TestCase
             ->assertJsonPath('result.path', '/Downloads/photo.png');
     }
 
+    /**
+     * A redirect to a local address is refused too, so the only site contacted is the one that redirected.
+     */
     public function test_local_network_addresses_are_refused_even_behind_a_redirect(): void
     {
         WebClient::fake(['example.com/*' => [302, ['Location' => 'http://router.lan/admin']]]);
@@ -88,12 +99,14 @@ class WebTest extends TestCase
                 ->assertStatus(403)
                 ->assertJsonPath('message', 'LiteOS doesn’t connect to local network addresses.');
         }
-        $this->assertSame(['https://example.com/go'], array_column(WebClient::sent(), 'url')); // the only site contacted
+        $this->assertSame(['https://example.com/go'], array_column(WebClient::sent(), 'url'));
     }
 
+    /**
+     * Covers a name for the cloud metadata address in carrier-grade NAT, and one with a public and a private answer.
+     */
     public function test_ranges_php_doesnt_count_as_private_are_refused_by_every_route(): void
     {
-        // a name for the cloud metadata address in carrier-grade NAT, and one with a public and a private answer
         PublicAddress::resolveUsing(fn (string $host) => match ($host) {
             'metadata.example.com' => ['100.100.100.200'],
             'mixed.example.com' => ['93.184.216.34', '198.18.0.1'],
@@ -142,7 +155,11 @@ class WebTest extends TestCase
             ->assertJsonPath('message', 'The website answered with an error (404).');
     }
 
-    // ------------------------------------------------------------ frame check
+    /*
+    |--------------------------------------------------------------------------
+    | Frame check
+    |--------------------------------------------------------------------------
+    */
 
     public function test_the_frame_check_reads_the_pages_framing_rules(): void
     {
@@ -207,7 +224,11 @@ class WebTest extends TestCase
             ->assertExactJson(['success' => true, 'message' => '', 'result' => ['blocked' => false, 'checked' => false]]);
     }
 
-    // ------------------------------------------------------------ stream relay
+    /*
+    |--------------------------------------------------------------------------
+    | Stream relay
+    |--------------------------------------------------------------------------
+    */
 
     public function test_signed_links_relay_playlists_with_every_address_rewritten(): void
     {
@@ -247,6 +268,9 @@ class WebTest extends TestCase
         $this->assertSame('bytes=0-6', WebClient::sent()[0]['headers']['Range']);
     }
 
+    /**
+     * The relay limit is raised here because the bodies aren't read, so their slots aren't given back.
+     */
     public function test_relayed_answers_are_inert_on_the_liteos_origin(): void
     {
         WebClient::fake([
@@ -266,7 +290,7 @@ class WebTest extends TestCase
             'http://radio.example.com/live' => 'audio/aac',
         ];
 
-        config(['liteos.net.relays_at_once' => 10]); // the bodies aren't read here, so their slots aren't given back
+        config(['liteos.net.relays_at_once' => 10]);
         $links = $this->postJson('/os/net/sign', ['urls' => array_keys($expect)])->json('result');
         foreach ($expect as $url => $type) {
             $this->get($links[$url])
@@ -278,8 +302,15 @@ class WebTest extends TestCase
         }
     }
 
-    // ------------------------------------------------------------ limits per account
+    /*
+    |--------------------------------------------------------------------------
+    | Limits per account
+    |--------------------------------------------------------------------------
+    */
 
+    /**
+     * Each limit runs out for this account, while another account still has its own allowance.
+     */
     public function test_signing_relaying_and_downloading_are_rate_limited_per_account(): void
     {
         config(['liteos.net.sign_per_minute' => 2, 'liteos.net.stream_per_minute' => 2, 'liteos.net.fetch_per_minute' => 1]);
@@ -299,13 +330,16 @@ class WebTest extends TestCase
         $this->postJson('/os/net/fetch', ['url' => 'https://example.com/a.txt'])->assertOk();
         $this->postJson('/os/net/fetch', ['url' => 'https://example.com/b.txt'])->assertStatus(429);
 
-        // another account has its own allowance
         $this->actingAs(User::factory()->create(['username' => 'baraka']));
         Drive::ensureHome('baraka');
         $this->postJson('/os/net/sign', ['urls' => [$url]])->assertOk();
         $this->postJson('/os/net/fetch', ['url' => 'https://example.com/a.txt'])->assertOk();
     }
 
+    /**
+     * Two relays still streaming elsewhere fill the allowance. A relay whose worker died stops counting once it hasn't
+     * been seen for a minute, and a finished relay gives its slot back.
+     */
     public function test_an_account_can_run_only_so_many_long_relays_at_once(): void
     {
         config(['liteos.net.relays_at_once' => 2]);
@@ -315,19 +349,16 @@ class WebTest extends TestCase
         $slots = app(RelaySlots::class);
         $id = (string) $this->amina->id;
 
-        // two relays still streaming elsewhere
         $slots->take($id);
         $slots->take($id);
         $this->get($link)
             ->assertStatus(429)
             ->assertJsonPath('message', 'You’re playing too many streams at once. Stop one and try again.');
 
-        // a relay whose worker died stops counting once it hasn't been seen for a minute
         Cache::put('relay-slots:'.$id, ['old1' => time() - 61, 'old2' => time() - 120], 3600);
         $response = $this->get($link)->assertOk();
         $this->assertSame(1, $slots->inUse($id));
 
-        // a finished relay gives its slot back
         $this->assertSame('MP3', $response->streamedContent());
         $this->assertSame(0, $slots->inUse($id));
     }
@@ -357,5 +388,32 @@ class WebTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->getJson('/os/net/framecheck?url=https%3A%2F%2Fexample.com')->assertStatus(401);
         $this->postJson('/os/net/sign', ['urls' => ['http://tv.example.com/a.m3u8']])->assertStatus(401);
+    }
+
+    /**
+     * Calendar's subscriptions: a webcal:// address is read over https and its text handed back.
+     */
+    public function test_a_subscribed_calendar_is_read_as_text(): void
+    {
+        WebClient::fake(['cal.example.com/*' => [200, ['Content-Type' => 'text/calendar'], "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Holidays\r\nEND:VCALENDAR\r\n"]]);
+
+        $this->getJson('/os/net/calendar?url='.urlencode('webcal://cal.example.com/holidays.ics'))
+            ->assertOk()
+            ->assertJsonPath('result.url', 'https://cal.example.com/holidays.ics')
+            ->assertJsonPath('result.content', "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Holidays\r\nEND:VCALENDAR\r\n");
+    }
+
+    /**
+     * Something that isn't a calendar, a local address and an address that isn't on the web are refused.
+     */
+    public function test_a_subscription_must_be_a_public_calendar(): void
+    {
+        WebClient::fake(['page.example.com/*' => [200, ['Content-Type' => 'text/html'], '<html>Hello</html>']]);
+
+        $this->getJson('/os/net/calendar?url='.urlencode('https://page.example.com/'))
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'That address doesn’t give a calendar (an .ics file).');
+        $this->getJson('/os/net/calendar?url='.urlencode('https://router.lan/cal.ics'))->assertStatus(403);
+        $this->getJson('/os/net/calendar?url='.urlencode('ftp://cal.example.com/a.ics'))->assertStatus(422);
     }
 }

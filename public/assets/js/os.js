@@ -1620,9 +1620,11 @@
     const evs = UI.calEvents || [];
     const start = new Date(m.getFullYear(), m.getMonth(), 1 - ((m.getDay() - calFirstDay0() + 7) % 7));
     const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 7 + ((calFirstDay0() + i) % 7)).toLocaleDateString(calLang, { weekday: 'short' }).slice(0, 2));
-    let grid = names.map((n) => '<span class="cal-wd">' + esc(n) + '</span>').join('');
+    const wn = !!set().weekNumbers && window.LOS_ics && window.LOS_ics.weekNumber;
+    let grid = (wn ? '<span class="cal-wd"></span>' : '') + names.map((n) => '<span class="cal-wd">' + esc(n) + '</span>').join('');
     for (let i = 0; i < 42; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      if (wn && i % 7 === 0) grid += '<span class="cal-wn" title="Week ' + window.LOS_ics.weekNumber(d) + '">' + window.LOS_ics.weekNumber(d) + '</span>';
       const cls = (d.getMonth() !== m.getMonth() ? ' out' : '') + (dayKey(d) === dayKey(today) ? ' today' : '') + (dayKey(d) === dayKey(sel) ? ' sel' : '') + (window.LOS_ics && window.LOS_ics.onDay(evs, d).length ? ' has' : '');
       grid += '<button class="cal-d' + cls + '" data-act="c-day" data-day="' + dayKey(d) + '" aria-label="' + esc(d.toLocaleDateString(calLang, { dateStyle: 'full' })) + '">' + d.getDate() + '</button>';
     }
@@ -1636,7 +1638,7 @@
       (calApp ? '<button class="ibtn cal-app" data-act="c-open" title="Open Calendar" aria-label="Open Calendar"><img src="' + esc(calApp.img) + '" alt="" width="20" height="20" draggable="false"></button>' : '') + '</div>' +
       '<div class="cal-mon"><b>' + esc(m.toLocaleDateString(calLang, { month: 'long', year: 'numeric' })) + '</b><span class="spacer"></span>' +
       '<button class="ibtn" data-act="c-prev" aria-label="Previous month" title="Previous month">' + ICON('chevUp', 14) + '</button><button class="ibtn" data-act="c-next" aria-label="Next month" title="Next month">' + ICON('down', 14) + '</button></div>' +
-      '<div class="cal-grid">' + grid + '</div>' +
+      '<div class="cal-grid' + (wn ? ' wn' : '') + '">' + grid + '</div>' +
       '<div class="cal-evs"><div class="cal-evh">' + esc(dayKey(sel) === dayKey(today) ? 'Today' : sel.toLocaleDateString(calLang, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' + evRows + '</div></div>';
   }
 
