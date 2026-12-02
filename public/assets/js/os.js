@@ -2480,11 +2480,12 @@
   /**
    * Minimise a window. A snapped window keeps its place in the group while minimised, and comes back to it. A
    * minimised window's card shows it as it was: if its copy is old, it is copied first, invisible but still laid out
-   * (a fraction of a second), and only then taken off the screen.
+   * (a fraction of a second), and only then taken off the screen. Coming back, it fades in again.
    */
   function minimize(w) {
     hideSnapAssist();
     w.min = true;
+    w.el.classList.remove('settled');
     if (Date.now() - (w.snapAt || 0) > SNAP_GAP && !w.snapNo && !appPreview(w) && snappable(w)) {
       w.el.classList.add('minimizing');
       const done = () => { w.el.classList.remove('minimizing'); if (w.min) w.el.classList.add('min'); };
@@ -3068,10 +3069,17 @@
   function peekWin(w) {
     if (PV.peek === w) return;
     if (PV.peek) PV.peek.el.classList.remove('peeked');
+    const was = !!PV.peek;
     PV.peek = w && wins.has(w.id) ? w : null;
     root.classList.toggle('win-peek', !!PV.peek);
     if (PV.peek) PV.peek.el.classList.add('peeked');
+    /* the faded windows come back with the same fade, not all at once */
+    clearTimeout(PV.unpeekT);
+    if (was && !PV.peek) { root.classList.add('win-unpeek'); PV.unpeekT = setTimeout(() => root.classList.remove('win-unpeek'), 400); }
+    else root.classList.remove('win-unpeek');
   }
+  /** A window settles once its fade-in is over (.win.settled in os.css). */
+  root.addEventListener('animationend', (e) => { if (e.animationName === 'winIn' && e.target.classList.contains('win')) e.target.classList.add('settled'); });
   /**
    * The cards come up after a short rest on an app's button; moving along the bar while they show switches straight
    * away. Pressing the button itself (open, cycle, its menu) puts the cards away.

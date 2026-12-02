@@ -96,15 +96,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .pv-body.pic .shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .pv-body.pic small { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: var(--radius); background: var(--glass-strong); color: var(--text-2); }
 .os-root.pv-showing .dock-tip { display: none; }
-/* peek: the hovered card's window shows where it is (even when minimised); the others fade out */
-.os-root.win-peek .win { transition: opacity var(--dur) var(--ease); }
+/* peek: the hovered card's window shows where it is (even when minimised); the others fade out, and back in after */
+.os-root.win-peek .win, .os-root.win-unpeek .win { transition: opacity var(--dur) var(--ease); }
 .os-root.win-peek .win:not(.peeked) { opacity: 0; }
 .os-root.win-peek .win.peeked { z-index: 590 !important; animation: none; }
 .os-root.win-peek .win.min.peeked { display: flex; }
 /* minimising while its picture is taken: gone from view, still laid out */
 .win.minimizing { opacity: 0; pointer-events: none; }
 .os-root.win-peek .win.minimizing.peeked { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .win-previews { animation: none; } .os-root.win-peek .win { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .win-previews { animation: none; } .os-root.win-peek .win, .os-root.win-unpeek .win { transition: none; } }
 
 /* ------------------------------------------------------------ classic taskbar */
 .taskbar {
@@ -224,6 +224,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
   animation: winIn var(--dur) var(--ease-out);
 }
 @keyframes winIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+/* once it has come in, a window keeps still: a class that turns its animation off and on again (peeking from the
+   taskbar's cards) would otherwise play the fade-in once more, the window blinking out and back */
+.win.settled { animation: none; }
 .win.focused { box-shadow: var(--shadow-win-focus); }
 .win.max { border-radius: 0; box-shadow: none; }
 .win.min { display: none; }
