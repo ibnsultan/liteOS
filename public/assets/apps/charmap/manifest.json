@@ -1,0 +1,31 @@
+{
+  "id": "charmap",
+  "name": "Character Map",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Every Unicode character and emoji to copy into anything, and a viewer for font files.",
+  "author": "LiteOS",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "text",
+  "colors": [
+    "#7E8796",
+    "#5A6270"
+  ],
+  "opens": ["ttf", "otf", "woff", "woff2"],
+  "window": {
+    "size": [
+      900,
+      620
+    ],
+    "minSize": [
+      420,
+      380
+    ],
+    "chrome": "standard",
+    "material": "mica",
+    "single": true
+  },
+  "permissions": []
+}

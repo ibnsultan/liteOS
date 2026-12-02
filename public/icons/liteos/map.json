@@ -35,6 +35,7 @@
     "app.monitor": "apps/liteos-system-monitor",
     "app.screenshot": "apps/liteos-screenshot",
     "app.calendar": "apps/calendar",
+    "app.charmap": "apps/accessories-character-map",
     "app.generic": "apps/applications-system",
 
     "shell.launcher": "apps/view-app-grid",

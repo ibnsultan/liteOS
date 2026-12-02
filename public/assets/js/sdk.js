@@ -653,6 +653,62 @@
 
   /*
   |--------------------------------------------------------------------------
+  | The user's fonts
+  |--------------------------------------------------------------------------
+  |
+  | Fonts installed from Character Map are in /.apps/fonts/, listed in fonts.json ([{ family, style, weight, italic,
+  | file }]). Every LiteOS frame registers them as web fonts as it starts, so text set in one draws in any app; each is
+  | fetched only when something on the page uses it (a guest's, from the browser's drive, are read at once). The list
+  | is kept for the tab in sessionStorage and read again when Character Map installs or removes one (fonts.changed(),
+  | heard by every frame on the BroadcastChannel liteos.fonts).
+  |
+  */
+  const FONT_DIR = '/.apps/fonts';
+  const fontFaces = [];
+  function readFontList(fresh) {
+    if (!fresh) {
+      try { const c = sessionStorage.getItem('los.fonts'); if (c) return Promise.resolve(JSON.parse(c)); } catch (e) { /* storage off */ }
+    }
+    return fs.read(FONT_DIR + '/fonts.json', { track: false })
+      .then((r) => JSON.parse(String(r.content || '[]')), () => [])
+      .then((l) => {
+        const ok = Array.isArray(l) ? l.filter((f) => f && typeof f.family === 'string' && f.family && typeof f.file === 'string' && /^[^\\/]+$/.test(f.file)) : [];
+        try { sessionStorage.setItem('los.fonts', JSON.stringify(ok)); } catch (e) { /* storage off */ }
+        return ok;
+      }, () => []);
+  }
+  function registerFonts(list) {
+    if (typeof FontFace !== 'function' || !document.fonts) return list;
+    fontFaces.splice(0).forEach((f) => { try { document.fonts.delete(f); } catch (e) { /* gone */ } });
+    const guest = !!(window.LOS_CONFIG && window.LOS_CONFIG.guest && !(navigator.serviceWorker && navigator.serviceWorker.controller));
+    list.forEach(async (f) => {
+      try {
+        const path = FONT_DIR + '/' + f.file;
+        const source = guest ? await (await fs.readBlob(path)).arrayBuffer() : 'url("' + fs.rawUrl(path) + '")';
+        const face = new FontFace(f.family, source, { weight: String(f.weight || 400), style: f.italic ? 'italic' : 'normal' });
+        document.fonts.add(face);
+        fontFaces.push(face);
+      } catch (e) { /* a damaged or missing font: left out */ }
+    });
+    return list;
+  }
+  let fontsReady = readFontList(false).then(registerFonts);
+  try {
+    new BroadcastChannel('liteos.fonts').onmessage = () => { fontsReady = readFontList(true).then(registerFonts); };
+  } catch (e) { /* no BroadcastChannel */ }
+  const fonts = Object.freeze({
+    /** The installed fonts: [{ family, style, weight, italic, file }] (registered in this frame already). */
+    list: () => fontsReady,
+    /** After installing or removing one: every frame reads the list again. */
+    changed() {
+      fontsReady = readFontList(true).then(registerFonts);
+      try { const ch = new BroadcastChannel('liteos.fonts'); ch.postMessage('changed'); ch.close(); } catch (e) { /* no BroadcastChannel */ }
+      return fontsReady;
+    },
+  });
+
+  /*
+  |--------------------------------------------------------------------------
   | Public API
   |--------------------------------------------------------------------------
   */
@@ -673,6 +729,7 @@
     menu,
     closeMenu,
     util,
+    fonts,
     /** An in-app toolbar glyph (LiteOS's own line icons). */
     icon: (name, size, cls) => window.LOS_icon(name, size, cls),
     /** A system icon's URL from the icon set, by role: LiteOS.sysIcon('place.downloads'). */

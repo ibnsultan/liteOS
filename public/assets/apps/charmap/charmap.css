@@ -1,0 +1,184 @@
+/* LiteOS Character Map: blocks at the side, the grid on a sheet, the details at the right, the characters to copy at
+   the bottom; in a narrow window a top bar with the blocks flyout and search, and the details under the grid. */
+/* Country flags, which Windows has no emoji for: Twemoji's (CC-BY 4.0, fonts/TwemojiCountryFlags-LICENSE.txt). */
+@font-face { font-family: "Twemoji Country Flags"; src: url("fonts/TwemojiCountryFlags.woff2") format("woff2"); unicode-range: U+1F1E6-1F1FF; font-display: swap; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); overflow: hidden; }
+.cm { --cm-fonts: system-ui, "Segoe UI", "Noto Sans", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Math", "Segoe UI Symbol", "Segoe UI Emoji", "Noto Color Emoji", "Noto Sans CJK SC", sans-serif; height: 100%; display: flex; flex-direction: column; min-height: 0; user-select: none; -webkit-user-select: none; }
+.cm input { user-select: text; -webkit-user-select: text; }
+:root.in-shell:not([data-glass="off"]),
+:root.in-shell:not([data-glass="off"]) body,
+:root.in-shell:not([data-glass="off"]) .app { background: transparent; }
+
+.cm-top { display: none; align-items: center; gap: 8px; padding: 8px 12px; flex-shrink: 0; }
+.cm-blockbtn { gap: 6px; max-width: 70%; }
+.cm-blockbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-body { flex: 1 1 auto; display: flex; min-height: 0; }
+
+/* the side: search and the blocks */
+.cm-side { width: 220px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; padding: 10px 8px 8px 12px; gap: 8px; }
+.cm-search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 2px 0 10px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-l); background: var(--surface); flex-shrink: 0; }
+.cm-search:focus-within { border-color: var(--accent); }
+.cm-search-ico { display: inline-flex; color: var(--muted); }
+.cm-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.cm-search input::-webkit-search-cancel-button { display: none; }
+.cm-search .icon-btn { width: 26px; height: 26px; }
+.cm-blocks { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.cm-blk { flex-shrink: 0; display: block; width: 100%; height: 30px; padding: 0 10px; border: none; border-radius: var(--radius-l); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cm-blk:hover { background: var(--hover); }
+.cm-blk.on { background: var(--nav-on); font-weight: 600; }
+.cm-places { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
+.cm-place { display: flex; align-items: center; gap: 10px; }
+.cm-pico { display: inline-flex; color: var(--text-2); }
+.cm-sico { display: inline-block; flex-shrink: 0; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+.cm-side-sec { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); flex-shrink: 0; }
+
+/* the sheet: the grid or the search results */
+.cm-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-top-left-radius: 8px; box-shadow: inset 1px 1px 0 var(--line); overflow: hidden; }
+.cm-bar { display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 10px 0 16px; flex-shrink: 0; }
+.cm-bar-title { display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 1.3; min-width: 0; white-space: nowrap; overflow: hidden; }
+.cm-bar-title span { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.cm-bar-title b { font-weight: 600; }
+.cm-bar-title span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cm-cats { display: flex; gap: 2px; min-width: 0; overflow: hidden; margin-left: -6px; }
+.cm-cats[hidden] { display: none; }
+.cm-cat { width: 30px; height: 30px; color: var(--text-2); }
+.cm-cat.on { background: var(--nav-on); color: var(--text); }
+.cm-barbtn { height: 28px; gap: 6px; padding: 0 8px 0 10px; font-size: 12px; max-width: 220px; }
+.cm-barbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-barbtn[hidden] { display: none; }
+.cm-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); flex-shrink: 0; }
+.cm-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; position: relative; outline: none; }
+.cm-grid[hidden], .cm-results[hidden], .cm-coll[hidden] { display: none; }
+.cm-coll { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 12px; outline: none; }
+.cm-ch { display: flex; align-items: flex-end; gap: 10px; height: 36px; padding: 0 4px 6px; font-size: 12px; box-sizing: border-box; }
+.cm-ch:first-child { height: 28px; }
+.cm-ch.two { height: 50px; }
+.cm-ch.two:first-child { height: 42px; }
+.cm-ch b { font-weight: 600; }
+.cm-ch span { color: var(--text-2); }
+.cm-chbtn { margin-left: auto; height: auto; min-height: 0; padding: 0 2px; border: none; background: none; box-shadow: none; color: var(--accent); font-size: 12px; }
+.cm-chbtn:hover { background: none; text-decoration: underline; }
+.cm-cg { display: flex; flex-wrap: wrap; }
+.cm-cg.fav .cm-c { cursor: grab; }
+.cm-cempty { padding: 6px 4px 10px; font-size: 12px; color: var(--text-2); }
+.cm-coll:focus-visible .cm-c.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.cm-spacer { position: relative; margin: 0 12px; }
+.cm-bh { position: absolute; left: 0; right: 0; height: 52px; display: flex; align-items: flex-end; gap: 10px; padding: 0 4px 6px; font-size: 12px; box-sizing: border-box; }
+.cm-ch-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cm-ch-t span { font-size: 11.5px; }
+.cm-bh b { font-weight: 600; }
+.cm-bh span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cm-row { position: absolute; left: 0; right: 0; height: 44px; display: flex; gap: 0; }
+.cm-c { width: 44px; height: 42px; margin: 1px 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; font-size: 22px; line-height: 1; cursor: default; font-family: var(--cm-fonts); overflow: hidden; }
+.cm-c:hover { background: var(--hover); }
+.cm-c.on { background: var(--accent); color: var(--on-accent, #fff); }
+/* emoji in colour: the emoji fonts before the symbol fonts, which draw some of them in outline */
+.cm-c.emo, .cm-big.emo, .cm-res b.emo { font-family: "Twemoji Country Flags", "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", var(--cm-fonts); }
+.cm-c.code { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.cm-c.on.code { color: var(--on-accent, #fff); }
+.cm-c.nofont, .cm-res b.nofont { opacity: .55; }
+.cm-c.on.nofont { opacity: 1; }
+.cm-row.rtl { flex-direction: row-reverse; }
+.cm-grid:focus-visible .cm-c.on { outline: 2px solid var(--text); outline-offset: 1px; }
+
+.cm-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 8px 12px; outline: none; }
+.cm-rcount { padding: 6px 10px 6px; font-size: 12px; color: var(--text-2); }
+.cm-res { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: var(--radius-l); font-size: 13px; cursor: default; }
+.cm-res:hover { background: var(--hover); }
+.cm-res.on { background: var(--nav-on); }
+.cm-res b { width: 32px; flex-shrink: 0; text-align: center; font-size: 22px; font-weight: 400; font-family: var(--cm-fonts); }
+.cm-res b.code { font-size: 10px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.cm-rn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-rc { flex-shrink: 0; font-size: 12px; color: var(--text-2); font-family: ui-monospace, Consolas, monospace; }
+.cm-results mark { background: color-mix(in srgb, #F2C230 45%, transparent); color: inherit; border-radius: 2px; }
+
+/* a font file: its name, the sample at six sizes, what it says about itself, then its characters */
+.cm-spec { display: flex; flex-direction: column; gap: 14px; padding: 14px 4px 8px; }
+.cm-spec-head { display: flex; align-items: center; gap: 10px; }
+.cm-spec-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cm-spec-name { font-size: 26px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-spec-ok { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
+.cm-sample { font-size: 15px; }
+.cm-sizes { display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.cm-size { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.cm-size-n { width: 22px; flex-shrink: 0; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cm-size-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.cm-facts { max-width: 640px; }
+.cm-facts .cm-ck { width: 110px; }
+.cm-cv.cm-fv { font-family: inherit; font-size: 12px; }
+
+/* the details: the glyph, its name and what it is, the actions, then the codes (a click copies one) */
+.cm-detail { width: 250px; flex-shrink: 0; padding: 16px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; font-size: 12px; }
+.cm-head { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.cm-big { width: 100%; font-size: 84px; line-height: 1; text-align: center; padding: 18px 0 14px; min-height: 84px; font-family: var(--cm-fonts); overflow: hidden; }
+.cm-big.code { font-size: 26px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; display: flex; align-items: center; justify-content: center; }
+.cm-title { width: 100%; text-align: center; display: flex; flex-direction: column; gap: 3px; }
+.cm-name { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.cm-sub { color: var(--text-2); }
+.cm-nofont { color: var(--muted); }
+.cm-wait { font-weight: 400; color: var(--muted); }
+.cm-acts { display: flex; gap: 6px; width: 100%; }
+.cm-acts .btn { flex: 1; gap: 6px; justify-content: center; }
+.cm-acts .cm-star { flex: 0 0 34px; padding: 0; }
+.cm-star.on { color: var(--accent); }
+.cm-star.on svg { fill: currentColor; }
+.cm-codes { display: flex; flex-direction: column; gap: 1px; }
+.cm-sec { padding: 0 8px 6px; font-size: 12px; font-weight: 600; }
+.cm-code { display: flex; align-items: baseline; gap: 8px; min-height: 30px; padding: 7px 8px; box-sizing: border-box; line-height: 1.35; border: none; border-radius: var(--radius-l); background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: default; }
+.cm-code:hover { background: var(--hover); }
+.cm-code:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cm-ck { width: 78px; flex-shrink: 0; color: var(--text-2); }
+.cm-cv { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.cm-ci { display: inline-flex; align-self: center; color: var(--muted); opacity: 0; }
+.cm-code:hover .cm-ci, .cm-code:focus-visible .cm-ci { opacity: 1; }
+.cm-none { padding: 24px 4px; text-align: center; color: var(--text-2); }
+
+/* the characters to copy */
+.cm-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex-shrink: 0; }
+.cm-foot-lbl { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.cm-buffer { flex: 1; min-width: 0; font-size: 16px; letter-spacing: .5px; font-family: "Twemoji Country Flags", system-ui, "Segoe UI", sans-serif; }
+
+/* the blocks flyout (narrow window) */
+.cm-fly { position: fixed; z-index: 60; width: 260px; max-height: 60vh; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; border-radius: var(--radius-l); background: var(--surface); border: 1px solid var(--flyout-line); box-shadow: var(--flyout-shadow); animation: menuIn .14s cubic-bezier(.2, .9, .25, 1) both; }
+
+.cm-tones { width: auto; flex-direction: row; gap: 2px; }
+.cm-tone { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; border-radius: var(--radius-l); background: transparent; cursor: pointer; }
+.cm-tone:hover { background: var(--hover); }
+.cm-tone.on { background: var(--nav-on); }
+.cm-tone .cm-swatch { width: 18px; height: 18px; }
+.cm-fonts { width: 280px; max-height: 70vh; overflow: hidden; gap: 4px; }
+.cm-ffind { margin: 4px 4px 2px; flex-shrink: 0; }
+.cm-flist { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
+.cm-font, .cm-fall { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cm-font[hidden] { display: none; }
+.cm-font span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.cm-fcheck { width: 14px; flex-shrink: 0; }
+.cm-fall { color: var(--accent); }
+
+/* a narrow window: a top bar, no side, the details as a strip under the sheet */
+@media (max-width: 720px) {
+  .cm-top { display: flex; }
+  .cm-side { display: none; }
+  .cm.searching .cm-side { display: flex; width: auto; padding: 0 12px 8px; flex-shrink: 0; }
+  .cm.searching .cm-blocks { display: none; }
+  .cm-body { flex-direction: column; }
+  .cm-main { border-top-left-radius: 0; box-shadow: inset 0 1px 0 var(--line); }
+  .cm-detail { width: auto; gap: 6px; padding: 8px 12px; max-height: 140px; }
+  .cm-head { flex-direction: row; gap: 12px; }
+  .cm-big { width: 48px; flex-shrink: 0; font-size: 34px; min-height: 0; padding: 0; }
+  .cm-big.code { font-size: 11px; }
+  .cm-title { flex: 1; min-width: 0; text-align: left; }
+  .cm-name { font-size: 13px; }
+  .cm-acts { width: auto; flex-shrink: 0; }
+  .cm-acts .btn { flex: 0 0 auto; }
+  .cm-codes { flex-direction: row; flex-wrap: wrap; gap: 0 4px; }
+  .cm-sec { display: none; }
+  .cm-code { min-height: 26px; padding: 4px 8px; }
+  .cm-cv { overflow-wrap: normal; white-space: nowrap; }
+  .cm-ck { width: auto; }
+  .cm-ci { display: none; }
+  .cm-foot-lbl { display: none; }
+  .cm-bar-title { display: none; }
+  .cm-bar { height: 36px; }
+}
