@@ -500,6 +500,24 @@
     if (firstRun) {
       notify('Open the launcher to find your apps.', { type: 'success', title: 'Welcome to LiteOS' });
     }
+    if (!(window.LOS_CONFIG && window.LOS_CONFIG.guest)) tellDriveOpenings();
+  }
+
+  /**
+   * Once at sign-in: each administrator who opened this account's files since it was last told, and on which days
+   * (App\Support\OtherDrives), so it's never hidden.
+   */
+  async function tellDriveOpenings() {
+    let r;
+    try { r = await api('account.notices', {}); } catch (e) { return; }
+    const list = (r && r.driveOpenings) || [];
+    if (!list.length) return;
+    const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'long' });
+    const byAdmin = new Map();
+    list.forEach((o) => { if (!byAdmin.has(o.admin)) byAdmin.set(o.admin, []); byAdmin.get(o.admin).push(day(o.day)); });
+    const and = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
+    const lines = [...byAdmin].map(([who, days]) => who + ' (an administrator) opened your files on ' + and(days) + '.');
+    notify(lines.join(' ') + ' They could look at them but not change them.', { title: 'Your files were opened' });
   }
 
   function tickClock(scope) {

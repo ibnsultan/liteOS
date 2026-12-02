@@ -134,33 +134,77 @@
   */
   const USB = window.LOS_usb || null;
   const onUsb = (p) => !!(USB && USB.isUsb(p));
+  /**
+   * Another account's file, for an administrator allowed to open it (App\Support\OtherDrives):
+   * "user:<username>:/Documents/a.ldoc". Read through the same routes with owner set; every change is refused.
+   */
+  const OTHER = /^user:([A-Za-z0-9._-]+):(\/.*)?$/;
+  const other = (p) => { const m = OTHER.exec(String(p == null ? '' : p)); return m ? { owner: m[1], path: m[2] || '/' } : null; };
+  /**
+   * Refused here, before any request, for an account that may not open other drives (a guest's file calls are answered
+   * in its browser, which knows nothing of other accounts).
+   */
+  const mayOpenOthers = () => !!(current.user && current.user.can && current.user.can.otherDrives);
+  const NOT_ALLOWED = () => Promise.reject(new Error(current.user && current.user.can && current.user.can.admin
+    ? 'Opening other accounts’ files is turned off. Turn it on in Settings › Accounts.'
+    : 'Only an administrator can open other accounts’ files.'));
+  const anyOther = (paths) => [].concat(paths).some((p) => !!other(p));
+  const READ_ONLY = () => Promise.reject(new Error('Other accounts’ files are read-only.'));
+  /** Entries from another drive keep its prefix, so they open there again. */
+  const tagged = (owner, e) => (e && typeof e === 'object' && typeof e.path === 'string' ? Object.assign({}, e, { path: 'user:' + owner + ':' + e.path }) : e);
   const NO_USB_OP = () => Promise.reject(new Error('USB drives can’t do that yet.'));
   const bytesOf = (b64) => { const s = atob(b64); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
   const objectUrls = new Set();
   window.addEventListener('pagehide', () => { objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls.clear(); });
+  const copyOwn = (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.copy', { paths, dest }));
   const fs = {
-    list: (path) => (onUsb(path) ? USB.list(path) : q('fs.list', { path: path || '/' })),
-    stat: (path) => (onUsb(path) ? USB.stat(path) : q('fs.stat', { path })),
+    list: (path) => {
+      const o = other(path);
+      if (o && !mayOpenOthers()) return NOT_ALLOWED();
+      if (o) return q('fs.list', { path: o.path, owner: o.owner }).then((l) => (Array.isArray(l) ? l.map((e) => tagged(o.owner, e)) : l));
+      return onUsb(path) ? USB.list(path) : q('fs.list', { path: path || '/' });
+    },
+    stat: (path) => {
+      const o = other(path);
+      if (o && !mayOpenOthers()) return NOT_ALLOWED();
+      if (o) return q('fs.stat', { path: o.path, owner: o.owner }).then((e) => tagged(o.owner, e));
+      return onUsb(path) ? USB.stat(path) : q('fs.stat', { path });
+    },
     /** -> { content: string, entry }. opts.track=false keeps it out of Recent files (a stick's files never go in). */
     read: async (path, opts) => {
+      const o = other(path);
+      if (o && !mayOpenOthers()) return NOT_ALLOWED();
+      if (o) { const r = await q('fs.read', { path: o.path, owner: o.owner, track: '0' }); return Object.assign({}, r, { entry: tagged(o.owner, r && r.entry) }); }
       if (!onUsb(path)) return q('fs.read', opts && opts.track === false ? { path, track: '0' } : { path });
       const [blob, entry] = await Promise.all([USB.readBlob(path), USB.stat(path)]);
       return { content: await blob.text(), entry };
     },
     /** Save text. opts.overwrite=false fails if the file exists. -> entry */
-    write: (path, content, opts) => (onUsb(path) ? USB.write(path, String(content == null ? '' : content), opts)
+    write: (path, content, opts) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.write(path, String(content == null ? '' : content), opts)
       : api('fs.write', { path, content, overwrite: !(opts && opts.overwrite === false) })),
     /** Save binary data given as base64. -> entry */
-    writeBase64: (path, base64, opts) => (onUsb(path) ? USB.write(path, bytesOf(base64), opts)
+    writeBase64: (path, base64, opts) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.write(path, bytesOf(base64), opts)
       : api('fs.write', { path, content: base64, encoding: 'base64', overwrite: !(opts && opts.overwrite === false) })),
-    mkdir: (path) => (onUsb(path) ? USB.mkdir(path) : api('fs.mkdir', { path })),
-    rename: (path, name) => (onUsb(path) ? NO_USB_OP() : api('fs.rename', { path, name })),
-    move: (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.move', { paths, dest })),
-    copy: (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.copy', { paths, dest })),
+    mkdir: (path) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.mkdir(path) : api('fs.mkdir', { path })),
+    rename: (path, name) => (other(path) ? READ_ONLY() : onUsb(path) ? NO_USB_OP() : api('fs.rename', { path, name })),
+    move: (paths, dest) => (anyOther([].concat(paths, dest)) ? READ_ONLY() : [].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.move', { paths, dest })),
+    /** Copying out of another account's drive (all from one) into your own works; into another's never does. */
+    copy: (paths, dest) => {
+      const list = [].concat(paths);
+      if (other(dest)) return READ_ONLY();
+      if (anyOther(list)) {
+        if (!mayOpenOthers()) return NOT_ALLOWED();
+        const owners = [...new Set(list.map((x) => (other(x) || {}).owner))];
+        if (owners.length !== 1 || !owners[0]) return Promise.reject(new Error('Copy from one account’s files at a time.'));
+        return api('fs.copy', { paths: list.map((x) => other(x).path), dest, from: owners[0] });
+      }
+      return copyOwn(paths, dest);
+    },
     /** Moves to Trash. */
-    remove: (paths) => ([].concat(paths).some(onUsb) ? NO_USB_OP() : api('fs.delete', { paths: [].concat(paths) })),
+    remove: (paths) => (anyOther(paths) ? READ_ONLY() : [].concat(paths).some(onUsb) ? NO_USB_OP() : api('fs.delete', { paths: [].concat(paths) })),
     /** Upload a FileList / File[] into a folder. -> entries */
     upload(dir, files) {
+      if (other(dir)) return READ_ONLY();
       if (onUsb(dir)) return Promise.all(Array.from(files).map((f) => USB.write(USB.join(dir, f.name), f)));
       const fd = new FormData();
       fd.append('path', dir);
@@ -169,8 +213,13 @@
     },
     /** Whether a path is on a USB stick of a LiteLink device. */
     isUsb: (path) => onUsb(path),
+    /** Whether a path is in another account's drive (read-only): { owner, path } or null. */
+    otherOf: (path) => other(path),
+    /** The accounts whose drives this administrator may open: [{ username, name, role, disabled, used, quota }]. */
+    owners: () => q('fs.owners'),
     /** A file's contents as a Blob, wherever it is. */
     readBlob: async (path) => {
+      if (other(path) && !mayOpenOthers()) return NOT_ALLOWED();
       if (onUsb(path)) return USB.readBlob(path);
       const res = await fetch(fs.rawUrl(path), { credentials: 'same-origin' });
       if (!res.ok) throw new Error('“' + String(path).split('/').pop() + '” couldn’t be read.');
@@ -201,13 +250,22 @@
     },
     revokeUrl: (url) => { if (objectUrls.delete(url)) URL.revokeObjectURL(url); },
     /** kind: '' | 'image' | 'video' | 'audio' */
-    search: (query, kind, limit) => q('fs.search', { q: query || '', kind: kind || '', limit: limit || 200 }),
+    /** Search your drive, or another account's with in: 'user:<name>:/' (its results keep that prefix). */
+    search: (query, kind, limit, within) => {
+      const o = other(within);
+      if (o && !mayOpenOthers()) return NOT_ALLOWED();
+      if (o) return q('fs.search', { q: query || '', kind: kind || '', limit: limit || 200, owner: o.owner }).then((l) => (Array.isArray(l) ? l.map((e) => tagged(o.owner, e)) : l));
+      return q('fs.search', { q: query || '', kind: kind || '', limit: limit || 200 });
+    },
     recent: () => q('fs.recent'),
     usage: () => q('fs.usage'),
     /** The storage this device has: [{ id, name, path, kind, used, quota, icon (drive path of an .ico, or null) }]. */
     drives: () => q('fs.drives'),
     /** URL to use in <img>, <video>, <audio> or for downloading. */
-    rawUrl: (path, download) => endpoint('fs.raw') + '?path=' + encodeURIComponent(path) + (download ? '&download=1' : ''),
+    rawUrl: (path, download) => {
+      const o = other(path);
+      return endpoint('fs.raw') + '?path=' + encodeURIComponent(o ? o.path : path) + (o ? '&owner=' + encodeURIComponent(o.owner) : '') + (download ? '&download=1' : '');
+    },
     trash: {
       list: () => q('trash.list'),
       restore: (ids) => api('trash.restore', { ids }),
@@ -356,7 +414,8 @@
       const set = ms.setActionHandler.bind(ms);
       ms.setActionHandler = (action, fn) => { handlers[action] = typeof fn === 'function' ? fn : null; try { set(action, fn); } catch (e) { /* not supported */ } setTimeout(tell, 0); };
     }
-    let last = null; // the element that played last
+    /** The element that played last. */
+    let last = null;
     const isMedia = (el) => el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.muted;
     const ctl = {
       play() { if (handlers.play) handlers.play(); else if (last) last.play().catch(() => {}); },

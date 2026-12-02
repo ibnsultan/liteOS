@@ -6,15 +6,21 @@ use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
-// The security log (config/logging.php, channel "security"): who signed in or failed to, unlocks and lockouts,
-// administrators' changes to accounts, password changes, refused admin requests and what a limited account was refused. Every line has the event name as
-// its message and the details as context: the address, the account acting, the browser, and what was done to which
-// account. Passwords, session ids, CSRF tokens and relay signatures are never passed here.
+/**
+ * SecurityLog
+ *
+ * The security log (config/logging.php, channel "security"): who signed in or failed to, unlocks and lockouts,
+ * administrators' changes to accounts, password changes, refused admin requests and what a limited account was
+ * refused. Every line has the event name as its message and the details as context: the address, the account acting,
+ * the browser, and what was done to which account. Passwords, session ids, CSRF tokens and relay signatures are never
+ * passed here.
+ */
 class SecurityLog
 {
-    // longest username typed at sign-in that is kept (anything can be typed there) and longest user agent
+    /** Longest username typed at sign-in that is kept (anything can be typed there). */
     const TYPED_MAX = 64;
 
+    /** Longest user agent that is kept. */
     const AGENT_MAX = 200;
 
     public static function signInFailed(string $typed, string $reason): void
@@ -64,7 +70,8 @@ class SecurityLog
     }
 
     /**
-     * An administrator changed an account. $changes are the fields asked for; a password shows only as changed.
+     * An administrator changed an account. $changes are the fields asked for; a password shows only as changed, and an
+     * empty password field is left out, since it leaves the password as it is (Accounts::update).
      *
      * @param  array<string, mixed>  $changes
      */
@@ -73,7 +80,7 @@ class SecurityLog
         $fields = [];
         foreach ($changes as $field => $value) {
             if ($field === 'password' && empty($value)) {
-                continue; // an empty password field leaves the password as it is (Accounts::update)
+                continue;
             }
             $fields[$field] = match ($field) {
                 'password' => 'changed',
@@ -91,6 +98,14 @@ class SecurityLog
     public static function accountDeleted(string $target): void
     {
         self::info('account.deleted', ['target' => $target]);
+    }
+
+    /**
+     * An administrator opened another account's drive (App\Support\OtherDrives): what was done, where.
+     */
+    public static function otherDrive(User $owner, string $action, string $path): void
+    {
+        self::info('drive.other', ['owner' => $owner->username, 'action' => $action, 'path' => mb_substr($path, 0, 300)]);
     }
 
     public static function adminRefused(): void

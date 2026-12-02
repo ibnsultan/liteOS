@@ -5,14 +5,30 @@ namespace App\Support;
 use App\Models\SystemSetting;
 use Illuminate\Validation\ValidationException;
 
-// Settings for the whole instance, changed by administrators in Settings › System: the instance name (shown on the
-// sign-in screen and in the browser tab) and the storage quota new accounts get (Local accounts have their own).
-// Also whether the Guest account is on, and what guests may do. Stored one row per key; anything not stored yet comes
-// from the defaults here. Keys are the MVP's camelCase names, which the Settings app sends.
+/**
+ * SystemSettings
+ *
+ * Settings for the whole instance, changed by administrators in Settings › System: the instance name (shown on the
+ * sign-in screen and in the browser tab) and the storage quota new accounts get (Local accounts have their own).
+ * Also whether the Guest account is on, and what guests may do. Stored one row per key; anything not stored yet comes
+ * from the defaults here. Keys are the MVP's camelCase names, which the Settings app sends.
+ */
 class SystemSettings
 {
     /**
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int}
+     * Every setting's default value.
+     *
+     * - guestEnabled: the built-in Guest account (App\Support\Guest): off until an administrator turns it on
+     * - guestApps: null: config liteos.local_apps
+     * - archiveMax*: Archives (public/assets/apps/archives): the most one extraction may write in all and for one file,
+     *   the highest compression ratio a file may have, and the most entries an archive may hold. Archives are unpacked
+     *   in the browser, never here; these stop zip bombs before they fill a drive.
+     * - usageTracking, usageKeepDays: usage tracking (App\Support\Usage, System Monitor's Usage): off until an
+     *   administrator turns it on, and how many days are kept
+     * - adminOtherDrives: administrators opening other accounts' drives, read-only (App\Support\OtherDrives): off until
+     *   turned on
+     *
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
      */
     public static function defaults(): array
     {
@@ -20,29 +36,24 @@ class SystemSettings
             'instanceName' => 'LiteOS',
             'defaultQuotaMB' => (int) config('liteos.default_quota_mb'),
             'defaultLocalQuotaMB' => (int) config('liteos.default_local_quota_mb'),
-            // the built-in Guest account (App\Support\Guest): off until an administrator turns it on
             'guestEnabled' => false,
             'guestWeb' => true,
-            'guestApps' => null,           // null: config liteos.local_apps
+            'guestApps' => null,
             'createdAt' => null,
-            // Archives (public/assets/apps/archives): the most one extraction may write in all and for one file, the
-            // highest compression ratio a file may have, and the most entries an archive may hold. Archives are
-            // unpacked in the browser, never here; these stop zip bombs before they fill a drive.
             'archiveMaxTotalMB' => 4096,
             'archiveMaxFileMB' => 1024,
             'archiveMaxRatio' => 100,
             'archiveMaxEntries' => 20000,
-            // usage tracking (App\Support\Usage, System Monitor's Usage): off until an administrator turns it on, and how
-            // many days are kept
             'usageTracking' => false,
             'usageKeepDays' => 90,
+            'adminOtherDrives' => false,
         ];
     }
 
     /**
      * Every setting, stored values over the defaults.
      *
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
      */
     public static function all(): array
     {
@@ -79,10 +90,11 @@ class SystemSettings
     }
 
     /**
-     * Validates and stores the changes an administrator made; unknown keys are ignored.
+     * Validates and stores the changes an administrator made; unknown keys are ignored. An extraction can't be larger
+     * than the default storage, nor one file larger than an extraction.
      *
      * @param  array<string, mixed>  $changes
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
      *
      * @throws ValidationException
      */
@@ -119,7 +131,6 @@ class SystemSettings
                 $clean[$key] = max($min, min($max, (int) $changes[$key]));
             }
         }
-        // an extraction can't be larger than the default storage, nor one file larger than an extraction
         $next = array_merge(self::all(), $clean);
         if (array_key_exists('archiveMaxTotalMB', $clean) && $clean['archiveMaxTotalMB'] > self::archiveCeiling($next)) {
             throw ValidationException::withMessages(['archiveMaxTotalMB' => 'Most data per extraction can’t be more than the default storage ('.self::archiveCeiling($next).' MB).']);
@@ -135,7 +146,7 @@ class SystemSettings
             $clean['usageKeepDays'] = (int) $changes['usageKeepDays'];
         }
 
-        foreach (['guestEnabled', 'guestWeb', 'usageTracking'] as $key) {
+        foreach (['guestEnabled', 'guestWeb', 'usageTracking', 'adminOtherDrives'] as $key) {
             if (array_key_exists($key, $changes)) {
                 $clean[$key] = (bool) $changes[$key];
             }

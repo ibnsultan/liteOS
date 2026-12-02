@@ -16,9 +16,13 @@ use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
-// Account types (docs/account-types.md): what App\Support\Capabilities gives each role and each Local account's
-// switches, and that the server refuses what isn't allowed even when an app calls the API directly, while
-// administrators and standard users keep everything they had.
+/**
+ * AccountTypesTest
+ *
+ * Account types (docs/account-types.md): what App\Support\Capabilities gives each role and each Local account's
+ * switches, and that the server refuses what isn't allowed even when an app calls the API directly, while
+ * administrators and standard users keep everything they had.
+ */
 class AccountTypesTest extends TestCase
 {
     use RefreshDatabase;
@@ -52,7 +56,11 @@ class AccountTypesTest extends TestCase
         return $user;
     }
 
-    // ------------------------------------------------------------ the matrix
+    /*
+    |--------------------------------------------------------------------------
+    | The Matrix
+    |--------------------------------------------------------------------------
+    */
 
     public function test_administrators_and_standard_users_can_do_everything_they_could_before(): void
     {
@@ -112,12 +120,14 @@ class AccountTypesTest extends TestCase
         }
     }
 
+    /**
+     * Allowed apps come in launcher order (config liteos.app_order), whatever order the administrator ticked them in.
+     */
     public function test_settings_is_always_allowed_and_the_browser_needs_web_access(): void
     {
         $can = Capabilities::for($this->local(['apps' => ['notes', 'browser', 'nope'], 'web' => false]));
 
         $this->assertSame(['notes', 'settings'], $can['apps']);
-        // in launcher order (config liteos.app_order), whatever order the administrator ticked them in
         $this->assertSame(['browser', 'notes', 'settings'], Capabilities::for($this->local(['apps' => ['notes', 'browser']], 'other'))['apps']);
     }
 
@@ -138,7 +148,11 @@ class AccountTypesTest extends TestCase
         $this->assertFalse($can['drive'] || $can['web'] || $can['admin']);
     }
 
-    // ------------------------------------------------------------ the server refuses
+    /*
+    |--------------------------------------------------------------------------
+    | The Server Refuses
+    |--------------------------------------------------------------------------
+    */
 
     public function test_web_off_refuses_every_relay_route_and_logs_it(): void
     {
@@ -254,7 +268,11 @@ class AccountTypesTest extends TestCase
             ->assertJsonPath('result.user.can.settingsDevice', false);
     }
 
-    // ------------------------------------------------------------ accounts and storage
+    /*
+    |--------------------------------------------------------------------------
+    | Accounts and Storage
+    |--------------------------------------------------------------------------
+    */
 
     public function test_a_local_account_has_its_own_default_quota(): void
     {
@@ -301,6 +319,9 @@ class AccountTypesTest extends TestCase
         $this->assertStringContainsString('"permissions":{"web":false', $log);
     }
 
+    /**
+     * One request can make an account Local and set its switches.
+     */
     public function test_switches_are_ignored_for_other_roles_and_can_be_reset(): void
     {
         $admin = User::factory()->admin()->create(['username' => 'admin']);
@@ -314,7 +335,6 @@ class AccountTypesTest extends TestCase
         $this->postJson('/os/users/update', ['username' => 'lina', 'changes' => ['permissions' => null]])->assertOk();
         $this->assertNull(User::query()->where('username', 'lina')->first()->permissions);
 
-        // one request can make an account Local and set its switches
         $this->postJson('/os/users/update', ['username' => 'baraka', 'changes' => ['role' => 'local', 'permissions' => ['web' => false]]])
             ->assertJsonPath('result.can.web', false);
     }

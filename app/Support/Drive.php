@@ -10,33 +10,44 @@ use Illuminate\Support\Facades\Storage;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
-// A user's drive: real files and folders under the "drives" disk (storage/app/drives/<username>/), the MVP's
-// data/users/<username>/files. Paths from the browser are always relative to the drive ("/Documents/a.ldoc") and are
-// never trusted: clean() refuses "..", odd characters and names that are too long, and abs() makes sure the result
-// (links included) is still inside the drive. Hidden folders (/.browser, /.player: app data) are left out of
-// listings, search and Recent. Failures abort with an HTTP status and one plain sentence, the MVP's wording.
-//
-// Static helpers (root, ensureHome, usage, quotaBytes, archive) work by username; everything else is per user:
-// (new Drive($user))->list('/Documents').
+/**
+ * Drive
+ *
+ * A user's drive: real files and folders under the "drives" disk (storage/app/drives/<username>/), the MVP's
+ * data/users/<username>/files. Paths from the browser are always relative to the drive ("/Documents/a.ldoc") and are
+ * never trusted: clean() refuses "..", odd characters and names that are too long, and abs() makes sure the result
+ * (links included) is still inside the drive. Hidden folders (/.browser, /.player: app data) are left out of
+ * listings, search and Recent. Failures abort with an HTTP status and one plain sentence, the MVP's wording.
+ *
+ * Static helpers (root, ensureHome, usage, quotaBytes, archive) work by username; everything else is per user:
+ * (new Drive($user))->list('/Documents').
+ */
 class Drive
 {
-    // the folders every new drive starts with
+    /** The folders every new drive starts with. */
     const HOME_FOLDERS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos'];
 
     private string $root;
 
+    /**
+     * Opens the user's drive. A drive that's gone while its owner is still signed in (storage wiped by a redeploy, or
+     * the folder removed by hand) starts again with the standard folders, as at sign-in; a folder the user deleted
+     * stays deleted.
+     */
     public function __construct(private User $user)
     {
         $this->root = self::root($user->username);
-        // a drive that's gone while its owner is still signed in (storage wiped by a redeploy, or the folder removed
-        // by hand) starts again with the standard folders, as at sign-in; a folder the user deleted stays deleted
         if (! is_dir($this->root)) {
             self::ensureHome($user->username);
         }
         File::ensureDirectoryExists($this->root, 0775);
     }
 
-    // ------------------------------------------------------------ by username
+    /*
+    |--------------------------------------------------------------------------
+    | By Username
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * The absolute path of a user's drive. Usernames are validated before they reach here (App\Support\Accounts), so
@@ -78,6 +89,7 @@ class Drive
     /**
      * Moves a deleted account's drive aside, to .deleted/<username>-<time> on the drives disk, so it can be recovered
      * by hand, like the MVP did. Nothing is erased. Usernames can't start with a dot, so this never meets a drive.
+     * Left in place, the drive would go to the next account given this username.
      */
     public static function archive(string $username): void
     {
@@ -87,7 +99,6 @@ class Drive
         }
         $dest = Storage::disk('drives')->path('.deleted');
         File::ensureDirectoryExists($dest, 0775);
-        // left in place, the drive would go to the next account given this username
         abort_unless(
             Fs::rename($root, $dest.DIRECTORY_SEPARATOR.$username.'-'.gmdate('Ymd-His')),
             500,
@@ -116,7 +127,11 @@ class Drive
         return $bytes;
     }
 
-    // ------------------------------------------------------------ paths
+    /*
+    |--------------------------------------------------------------------------
+    | Paths
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * A browser path normalised to "/a/b/c": no empty or "." parts, and never "..".
@@ -158,7 +173,7 @@ class Drive
     }
 
     /**
-     * A name for a new or renamed item: one path part, no separators.
+     * A name for a new or renamed item: one path part, no separators, and clean()'s character checks.
      */
     public function name(string $name): string
     {
@@ -166,7 +181,7 @@ class Drive
         if ($name === '' || $name === '.' || $name === '..' || str_contains($name, '/') || str_contains($name, '\\')) {
             abort(400, 'Enter a valid name.');
         }
-        $this->clean($name); // character checks
+        $this->clean($name);
 
         return $name;
     }
@@ -196,7 +211,11 @@ class Drive
         return rtrim($dir, '/').'/'.$candidate;
     }
 
-    // ------------------------------------------------------------ reading
+    /*
+    |--------------------------------------------------------------------------
+    | Reading
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * An item as the apps see it (the MVP's keys).
@@ -287,7 +306,8 @@ class Drive
 
     /**
      * Files and folders whose name contains $query (any case), newest first; $kind limits to a file-type group
-     * (config liteos.kinds: image, video, audio, text). Hidden items are never found.
+     * (config liteos.kinds: image, video, audio, text). Hidden items are never found: hidden files and anything
+     * inside hidden folders are skipped.
      *
      * @return list<array<string, mixed>>
      */
@@ -302,7 +322,7 @@ class Drive
         foreach ($items as $item) {
             $relative = substr(str_replace('\\', '/', $item->getPathname()), strlen($root));
             if (str_contains($relative, '/.')) {
-                continue; // hidden files and anything inside hidden folders
+                continue;
             }
             if ($extensions !== null && (! $item->isFile() || ! in_array(strtolower($item->getExtension()), $extensions, true))) {
                 continue;
@@ -341,7 +361,11 @@ class Drive
         return '/'.$icons[0];
     }
 
-    // ------------------------------------------------------------ changing
+    /*
+    |--------------------------------------------------------------------------
+    | Changing
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * Stops a change that would take the user over their storage quota.
@@ -406,6 +430,8 @@ class Drive
     }
 
     /**
+     * A change of letter case only ("notes" to "Notes") is allowed on case-insensitive disks.
+     *
      * @return array<string, mixed>
      */
     public function rename(string $path, string $newName): array
@@ -421,7 +447,6 @@ class Drive
         }
         $target = $this->clean(rtrim(self::parentOf($clean), '/').'/'.$newName);
         $targetAbs = $this->abs($target);
-        // a change of letter case only ("notes" to "Notes") is allowed on case-insensitive disks
         if (file_exists($targetAbs) && strcasecmp($targetAbs, $abs) !== 0) {
             abort(409, 'Something with that name already exists.');
         }
@@ -431,7 +456,9 @@ class Drive
     }
 
     /**
-     * Moves or copies items into a folder; a name that is taken there gets " (2)". Items that don't exist are skipped.
+     * Moves or copies items into a folder; a name that is taken there gets " (2)". Items that don't exist are skipped,
+     * and an item moved to the folder it is already in is returned as it is. When a copy fails, whatever was copied
+     * before it failed is deleted.
      *
      * @param  list<mixed>  $paths
      * @return list<array<string, mixed>>
@@ -457,7 +484,7 @@ class Drive
                 abort(400, 'You can’t move a folder into itself.');
             }
             if (! $copy && self::parentOf($source) === $dest) {
-                $results[] = $this->entry($source, $sourceAbs); // already there
+                $results[] = $this->entry($source, $sourceAbs);
 
                 continue;
             }
@@ -466,7 +493,7 @@ class Drive
             if ($copy) {
                 $this->checkQuota(self::sizeOf($sourceAbs));
                 if (! Fs::copy($sourceAbs, $targetAbs)) {
-                    Fs::delete($targetAbs); // whatever was copied before it failed
+                    Fs::delete($targetAbs);
                     abort(500, 'Couldn’t copy “'.basename($source).'”.');
                 }
             } else {
@@ -479,7 +506,42 @@ class Drive
     }
 
     /**
-     * Saves uploaded files into a folder; a name that is taken gets " (2)".
+     * Copies items from another account's drive into a folder of this one (an administrator taking a copy, read-only on
+     * the other side: App\Support\OtherDrives). The same rules as transfer(): clean paths on both sides, this drive's
+     * quota, a taken name gets " (2)".
+     *
+     * @param  list<mixed>  $paths  paths in $from
+     * @return list<array<string, mixed>>
+     */
+    public function copyFrom(Drive $from, array $paths, string $destination): array
+    {
+        $dest = $this->clean($destination);
+        if (! is_dir($this->abs($dest))) {
+            abort(404, 'Destination folder not found.');
+        }
+        $results = [];
+        foreach ($paths as $path) {
+            $source = $from->clean((string) $path);
+            $sourceAbs = $from->abs($source);
+            if (! file_exists($sourceAbs)) {
+                continue;
+            }
+            $target = $this->unique($dest, $source === '/' ? $from->user->username : basename($source));
+            $targetAbs = $this->abs($target);
+            $this->checkQuota(self::sizeOf($sourceAbs));
+            if (! Fs::copy($sourceAbs, $targetAbs)) {
+                Fs::delete($targetAbs);
+                abort(500, 'Couldn’t copy “'.basename($source).'”.');
+            }
+            $results[] = $this->entry($target, $targetAbs);
+        }
+
+        return $results;
+    }
+
+    /**
+     * Saves uploaded files into a folder; a name that is taken gets " (2)". When nothing arrived, usually the request
+     * was bigger than post_max_size, so PHP dropped it.
      *
      * @param  list<UploadedFile>  $files
      * @return list<array<string, mixed>>
@@ -491,7 +553,6 @@ class Drive
             abort(404, 'Folder not found.');
         }
         if (! $files) {
-            // nothing arrived: usually the request was bigger than post_max_size, so PHP dropped it
             abort(413, 'No files were received. They may be larger than the server allows ('.ini_get('post_max_size').' per upload).');
         }
         foreach ($files as $file) {

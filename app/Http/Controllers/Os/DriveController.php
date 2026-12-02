@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Os;
 
 use App\Http\Controllers\Controller;
 use App\Support\Drive;
+use App\Support\OtherDrives;
 use App\Support\RecentFiles;
 use App\Support\StorageReport;
 use App\Support\Trash;
@@ -12,11 +13,19 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
-// The signed-in user's drive (/os/fs/*), the MVP's fs.* actions with the same arguments and replies: reads are GET
-// with the path in the query string, changes are POST. All the rules live in App\Support\Drive.
+/**
+ * DriveController
+ *
+ * The signed-in user's drive (/os/fs/*), the MVP's fs.* actions with the same arguments and replies: reads are GET
+ * with the path in the query string, changes are POST. All the rules live in App\Support\Drive.
+ *
+ * An administrator may read another account's drive by adding owner (a username) to the reads (list, stat, read,
+ * raw, search) and from to copy (copying out of it into their own drive): App\Support\OtherDrives checks it is
+ * allowed and logs each opening. Every change refuses owner: other accounts' files are read-only.
+ */
 class DriveController extends Controller
 {
-    // types the browser may show inline; anything else is sent as a download-type octet stream
+    /** Types the browser may show inline; anything else is sent as a download-type octet stream. */
     const TYPES = [
         'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp',
         'bmp' => 'image/bmp', 'svg' => 'image/svg+xml', 'ico' => 'image/x-icon',
@@ -31,21 +40,23 @@ class DriveController extends Controller
 
     public function list(Request $request): JsonResponse
     {
-        $this->result = $this->drive($request)->list((string) $request->query('path', '/'));
+        $this->result = $this->drive($request, 'list')->list((string) $request->query('path', '/'));
 
         return $this->jsonSuccess();
     }
 
     public function stat(Request $request): JsonResponse
     {
-        $this->result = $this->drive($request)->stat((string) $request->query('path', '/'));
+        $this->result = $this->drive($request, 'stat')->stat((string) $request->query('path', '/'));
 
         return $this->jsonSuccess();
     }
 
     public function read(Request $request): JsonResponse
     {
-        $this->result = $this->drive($request)->read((string) $request->query('path'), $request->query('track', '1') !== '0');
+        /** Another account's file never goes into anyone's Recent. */
+        $track = $request->query('track', '1') !== '0' && ! $request->filled('owner');
+        $this->result = $this->drive($request, 'read')->read((string) $request->query('path'), $track);
 
         return $this->jsonSuccess();
     }
@@ -56,7 +67,7 @@ class DriveController extends Controller
      */
     public function raw(Request $request): BinaryFileResponse
     {
-        $drive = $this->drive($request);
+        $drive = $this->drive($request, 'open');
         $clean = $drive->clean((string) $request->query('path'));
         $abs = $drive->abs($clean);
         abort_unless(is_file($abs), 404, 'File not found.');
@@ -72,9 +83,12 @@ class DriveController extends Controller
             : response()->file($abs, $headers);
     }
 
+    /**
+     * A new, empty file arrives as "" and Laravel turns empty strings into null.
+     */
     public function write(Request $request): JsonResponse
     {
-        // a new, empty file arrives as "" and Laravel turns empty strings into null
+        $this->ownOnly($request);
         $content = $request->input('content') ?? '';
         abort_unless(is_string($content), 400, 'Content must be text.');
         if ($request->input('encoding') === 'base64') {
@@ -89,6 +103,7 @@ class DriveController extends Controller
 
     public function mkdir(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         $this->result = $this->drive($request)->mkdir((string) $request->input('path'));
 
         return $this->jsonSuccess();
@@ -96,6 +111,7 @@ class DriveController extends Controller
 
     public function rename(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         $this->result = $this->drive($request)->rename((string) $request->input('path'), (string) $request->input('name'));
 
         return $this->jsonSuccess();
@@ -103,6 +119,7 @@ class DriveController extends Controller
 
     public function move(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         $this->result = $this->drive($request)->transfer($this->paths($request), (string) $request->input('dest', '/'), copy: false);
 
         return $this->jsonSuccess();
@@ -110,6 +127,16 @@ class DriveController extends Controller
 
     public function copy(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
+        /** from: copying out of another account's drive into this one's dest. */
+        if ($request->filled('from')) {
+            $owner = OtherDrives::owner($request->user(), (string) $request->input('from'));
+            $paths = $this->paths($request);
+            OtherDrives::record($request->user(), $owner, 'copy', implode(', ', array_map('strval', array_slice($paths, 0, 20))));
+            $this->result = (new Drive($request->user()))->copyFrom(new Drive($owner), $paths, (string) $request->input('dest', '/'));
+
+            return $this->jsonSuccess();
+        }
         $this->result = $this->drive($request)->transfer($this->paths($request), (string) $request->input('dest', '/'), copy: true);
 
         return $this->jsonSuccess();
@@ -120,6 +147,7 @@ class DriveController extends Controller
      */
     public function delete(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         $this->result = ['trashed' => Trash::for($request->user())->put($this->paths($request))];
 
         return $this->jsonSuccess();
@@ -127,6 +155,7 @@ class DriveController extends Controller
 
     public function upload(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         $files = $request->file('files', []);
         $this->result = $this->drive($request)->upload((string) $request->input('path', '/'), is_array($files) ? array_values($files) : [$files]);
 
@@ -136,7 +165,7 @@ class DriveController extends Controller
     public function search(Request $request): JsonResponse
     {
         $limit = min(500, max(1, (int) $request->query('limit', 200)));
-        $this->result = $this->drive($request)->search((string) $request->query('q', ''), (string) $request->query('kind', ''), $limit);
+        $this->result = $this->drive($request, 'search')->search((string) $request->query('q', ''), (string) $request->query('kind', ''), $limit);
 
         return $this->jsonSuccess();
     }
@@ -185,17 +214,45 @@ class DriveController extends Controller
         return $this->jsonSuccess();
     }
 
+    /** The accounts whose drives an administrator may open (Files' This PC › Users, Terminal's ~name). */
+    public function owners(Request $request): JsonResponse
+    {
+        $this->result = OtherDrives::owners($request->user());
+
+        return $this->jsonSuccess();
+    }
+
     public function forget(Request $request): JsonResponse
     {
+        $this->ownOnly($request);
         RecentFiles::forget($request->user(), (new Drive($request->user()))->clean((string) $request->input('path')));
         $this->result = RecentFiles::list($request->user());
 
         return $this->jsonSuccess();
     }
 
-    private function drive(Request $request): Drive
+    /**
+     * The drive a request works on: the user's own, or with owner the account an administrator may open (logged, but
+     * not for a stat: those come many at a time from one look).
+     */
+    private function drive(Request $request, string $action = 'list'): Drive
     {
-        return new Drive($request->user());
+        $name = (string) $request->input('owner', '');
+        if ($name === '') {
+            return new Drive($request->user());
+        }
+        $owner = OtherDrives::owner($request->user(), $name);
+        if ($action !== 'stat') {
+            OtherDrives::record($request->user(), $owner, $action, (string) $request->input($action === 'search' ? 'q' : 'path', '/'));
+        }
+
+        return new Drive($owner);
+    }
+
+    /** Changes are for the user's own drive only. */
+    private function ownOnly(Request $request): void
+    {
+        abort_if($request->filled('owner'), 403, 'Other accounts’ files are read-only.');
     }
 
     /**
@@ -219,6 +276,7 @@ class DriveController extends Controller
         Route::get('/summary', [self::class, 'summary'])->name('fs.summary');
         Route::get('/drives', [self::class, 'drives'])->name('fs.drives');
         Route::get('/recent', [self::class, 'recent'])->name('fs.recent');
+        Route::get('/owners', [self::class, 'owners'])->name('fs.owners');
         Route::post('/forget', [self::class, 'forget'])->name('fs.forget');
         Route::post('/write', [self::class, 'write'])->name('fs.write');
         Route::post('/mkdir', [self::class, 'mkdir'])->name('fs.mkdir');
