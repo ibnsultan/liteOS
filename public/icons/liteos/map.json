@@ -200,6 +200,7 @@
     "tray.battery-empty": "panel/battery-empty",
     "tray.battery-charging": "panel/battery-full-charging",
     "tray.user": "panel/user-available",
+    "tray.alarm": "actions/symbolic/alarm-symbolic",
 
     "action.open": "actions/document-open",
     "action.new-file": "actions/document-new",
