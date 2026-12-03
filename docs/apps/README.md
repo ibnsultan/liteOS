@@ -73,10 +73,15 @@ Reads, marks up and arranges PDF files. Large files open quickly: only the pages
 
 - **Home:** a greeting, the tools (Combine files, Pictures to PDF, Split, Organise pages, Fill & sign, Mark up, Print), recent files as previews with stars, and your folders and drives to browse for PDFs. Drop PDFs or pictures anywhere on the window to open or combine them.
 - **Reading:** thumbnails, the outline, attached files and layers in the side pane; zoom, fit and rotate; one page, two pages or book view, scrolling down, across or a page at a time; find with every match marked; page labels (i, ii, iii); back and forward through links (Alt+Left, Alt+Right); presentation view (F5); each file opens where you left it.
-- **Marking up:** highlight, draw and add text in five colours, add pictures, and sign with a signature you draw, type or take from a picture (kept for next time). Every mark is listed in the Notes tab.
+- **Marking up:** highlight, draw and add text in five colours, add pictures, and sign with a signature you draw, type or take from a picture (kept for next time).
+- **Notes and bookmarks:** every mark is listed in the Notes tab, and any mark can have a note (the Note button on the mark, or the pencil in the list), saved into the PDF. Bookmark a page with Ctrl+D; bookmarks are your own and don't change the file. A click on either goes back to it.
 - **Forms:** fill in text fields, check boxes, lists and the rest, and save them into the file.
 - **Organise pages:** reorder by dragging, rotate, delete, insert blank pages, pages from another PDF or pictures, pull pages out into a new PDF, and split every few pages or at each bookmark.
+- **Page colour:** Original, Dark or Sepia in the Page layout menu. The text and paper change colour; pictures keep theirs.
+- **Read aloud** (the speaker button, or Ctrl+Shift+U) reads the page, or from the text you pick, with the voices your computer has, marking each word as it's said, and goes on to the next page. Pause, the voice and the speed are on its bar.
 - Print, save, save a copy, and see the document's properties. Password-protected PDFs ask for their password.
+- F6 moves between the toolbar, the side pane and the pages, and screen readers hear each page by its number.
+- A damaged PDF opens as far as it can, with a note saying what could be read. A scanned PDF says that its text can't be selected, found or read aloud.
 
 Scripts inside a PDF never run, links to the web ask before they open, and attached files are saved to your drive, never opened by the viewer.
 
@@ -94,6 +99,25 @@ Plays photos, music and videos from your drive, and live TV.
 - Add subtitles to a video, and save a frame to the Pictures folder
 - A mini player and full screen
 - Live TV: add a stream or a playlist address and its channels appear in the list
+
+## Photos
+
+Edits pictures: JPEG, PNG, WebP, GIF, BMP and AVIF. Photos opens on All photos, your pictures from anywhere on your drive, newest first; click one to edit it, and the arrow at the top left brings you back. You can also choose Edit on a picture in Files, on the desktop, or in Media's photo viewer (the pen button), or Open a picture from somewhere else. Media still opens pictures when you double-click them.
+
+- Crop: drag the frame's corners and sides, or move it. The aspect ratio button under the picture shows a row of ratios (Free, Original, Square, 9:16, 16:9 and more); pick one, then Done. With the frame picked, the arrow keys move it and Shift and the arrows change its size.
+- Straighten with the ticked slider under the picture (double-click it for 0°); the picture grows just enough to leave no empty corners. Turn left and right ([ and ]) and flip across or upside down.
+- Adjust: sliders for brightness, exposure, contrast, highlights, shadows and vignette, and for saturation, warmth, tint and sharpness. Double-click a slider to set it back to 0.
+- Mark up: the bar under the picture has a pen, a highlighter, shapes, text, blur, pixelate (to hide faces or numbers) and an eraser. Choose a tool again to pick its colour and size, and the kind of stroke: the pen draws freehand, with arrowheads, or straight lines and arrows; the highlighter freehand or straight; Text has its font. Shapes has a line, triangles, rectangles (square or rounded corners), a diamond, a pentagon, a hexagon, a star and a circle, each as an outline, filled, or with a light fill, and with a normal, dashed, dotted, sketchy or spongy line (Shift keeps a shape regular).
+- Retouch: Spot fix takes out a spot or something small you brush over, filling it from what's around it; Red eye darkens a red pupil you click.
+- Background: paint over what to keep (the subject brush; Erase takes back too much), then blur the rest, take it out (saved as PNG so it stays see-through) or replace it with a colour.
+- Properties (the info button at the top, or Alt+Enter): the picture's name, where it is, its type, its size in pixels and on disk, and when it was changed.
+- Filters: Auto enhance sets the light and colour for you; the filters show your picture in each, and Strength sets how much of the one you chose.
+- Undo, Redo and Reset at the top left; Before and after (or holding \\) shows the picture as it was. Nothing changes the picture until you save.
+- Save options: Save (over the picture; the one before goes to the Trash), or Save as copy, a new picture: choose its name ("(edited)" to start with), the folder, JPEG, PNG or WebP, the quality and the size (width and height, or a scale).
+- Cancel closes Photos, asking first if there are edits you haven't saved.
+- Large pictures: one over 16 megapixels (a phone's 48-megapixel photo) is opened on the LiteOS server, so it's quick on a small computer, and saved at its full size. Saving it takes a little longer and shows how far it has got.
+- Resize several pictures at once: select them in Files and choose Resize pictures. Pick Small, Medium, Large or Phone, a width and height of your own, or a percentage; whether pictures may only get smaller, whether to replace the originals (they go to the Trash) or save copies beside them ("Beach (Small).jpg"), and the format.
+- Keyboard: Tab moves between the bar, the tools and the panes; in a group of buttons (the tools, the colours, the shapes, the filters, your photos) the arrow keys move and Home and End go to its ends. A screen reader hears the picture's name and size, each tool and slider with its value, and what each edit did. With high contrast on (Settings, Accessibility), Photos is solid black or white, with what's chosen filled in the accent colour.
 
 ## Browser
 
@@ -126,6 +150,8 @@ Standard, scientific and programmer calculations, date calculations, and unit co
 - **Converters:** length, area, volume, mass, temperature, speed, time, data, energy, power, pressure and angle.
 
 A history and a memory sit beside the keys (Ctrl+H), and the whole keyboard works. Calculator remembers the mode, units and settings you used last.
+
+**Keep on top** (the button beside History, or Alt+Up) shows Standard in a small window at the top right of the screen that stays above your other windows; the same button, or Alt+Down, goes back. Screen readers hear the display after each key, and the high-contrast themes outline every key.
 
 ## Clock
 
@@ -204,6 +230,23 @@ Every Unicode character, to find and copy.
 - Show the characters in any font on the computer; the ones the font lacks are greyed.
 - Open a font file (`.ttf`, `.otf`, `.woff`, `.woff2`) to see its sample, details and characters, and install it for your documents.
 
+## Sound Recorder
+
+Records sound from a microphone. Recordings are kept in **Music › Recordings**, or the folder you choose in Settings.
+
+- Record, pause and go on, and stop to save, with the time and a live waveform as you go (R, or Ctrl+R, starts and stops; Space pauses).
+- Keep on top (the button at the bottom right while recording, or File › Keep on top): the recording shrinks to a small window that stays above your other windows, with the time, the waveform and the marker, stop and pause buttons. The arrows at its top left, or Escape, bring the whole of Sound Recorder back; stopping does too.
+- Your recordings are listed with when they were made and how long they are. Pick one to play it, with its waveform to seek in, 10-second jumps and a speed from 0.5× to 2×.
+- Rename (F2), Show in Files and Delete (to the Trash) are beside a recording's name.
+- Markers: press M (or the flag button) while recording or playing to mark a moment. They show on the waveform and in a list under the player, where you can jump to one, rename it or delete it.
+- Zoom: the + and - buttons under the waveform (or the + and - keys, or Ctrl and the mouse wheel) zoom in to see a part closely; the bar under it, or the wheel, moves along.
+- Trim (the scissors beside the name): drag the two handles, or drag across the waveform, to choose a part, then either keep it or cut it out. Play to hear what is kept, then Save as new (a new recording, "(trimmed)") or Save over (the original goes to the Trash). Markers move with the sound. WebM and WAV recordings are trimmed in the browser without re-encoding, so nothing is lost; MP3, M4A, OGG and FLAC are trimmed on the LiteOS server.
+- A recording cut short, because the window or the browser closed, is saved the next time Sound Recorder opens.
+- Settings (the button beside New recording): the recording format (WebM, or MP3, M4A and WAV, made on the LiteOS server when you stop), the quality (Low for speech, Medium, High for music; for WAV, the sample rate), the microphone, noise suppression and echo cancellation, the folder recordings are saved to, and whether new recordings are numbered ("Recording 3") or named by date and time. If the chosen folder is moved or deleted, recordings go back to Music › Recordings and Settings say so.
+- Under the record button you can choose the microphone and see its level before you start. The level shows once the browser has been allowed to use the microphone; until then, Check the microphone asks for it.
+
+The browser asks for permission to use the microphone the first time.
+
 ## Terminal
 
 ![Terminal](../assets/apps/terminal.png)
@@ -220,6 +263,5 @@ A command line for your files, in tabs: pipes, redirection, variables, aliases, 
 
 | App            | What's next                                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |
-| PDF Viewer     | Reading colours (dark and sepia pages) and read aloud; damaged files opened as far as they go; very large pages |
-| Calculator     | Keep on top in a small window, names for screen readers on every key, high contrast; currency conversion       |
+| Calculator     | Currency conversion, once apps can read data from the web                                                    |
 | System Monitor | The LiteLink device's own processor, memory and network (waiting on LiteLink)                                  |
