@@ -8,6 +8,13 @@
   --success: #5BFF9B; --danger: #FF6B6B; --danger-ink: #FF8A8A; --warning: #FFD34D;
   --glass: #000; --glass-strong: #000; --glass-border: #FFFFFF;
   --shadow-1: none; --shadow-2: none; --shadow-3: none;
+  --page: #000; --card: #000; --card-hover: #1A1A1A; --card-sub: #000; --card-sep: #FFFFFF; --field: #000; --field-line: #FFFFFF;
+  --nav-hover: rgba(255, 230, 0, 0.18); --nav-on: rgba(255, 230, 0, 0.28);
+  --flyout: #000; --flyout-line: #FFFFFF; --flyout-shadow: none;
+  --dlg-bg: #000; --dlg-btn: #000; --dlg-line: #FFFFFF; --dlg-shadow: none;
+  --mica: #000; --mica-glass: #000; --mica-card: #000; --mica-card-hover: #1A1A1A; --mica-card-sub: #000; --mica-card-sep: #FFFFFF;
+  --mica-field: #000; --mica-layer: #000; --mica-pane: #000;
+  --tip-bg: #000; --tip-text: #FFFFFF; --on-accent: #000;
   color-scheme: dark;
 }
 :root[data-contrast="light"] {
@@ -17,8 +24,17 @@
   --success: #006B2E; --danger: #B00000; --danger-ink: #B00000; --warning: #7A4A00;
   --glass: #FFF; --glass-strong: #FFF; --glass-border: #000;
   --shadow-1: none; --shadow-2: none; --shadow-3: none;
+  --page: #FFF; --card: #FFF; --card-hover: #EDEDED; --card-sub: #FFF; --card-sep: #000; --field: #FFF; --field-line: #000;
+  --nav-hover: rgba(0, 0, 200, 0.12); --nav-on: rgba(0, 0, 200, 0.2);
+  --flyout: #FFF; --flyout-line: #000; --flyout-shadow: none;
+  --dlg-bg: #FFF; --dlg-btn: #FFF; --dlg-line: #000; --dlg-shadow: none;
+  --mica: #FFF; --mica-glass: #FFF; --mica-card: #FFF; --mica-card-hover: #EDEDED; --mica-card-sub: #FFF; --mica-card-sep: #000;
+  --mica-field: #FFF; --mica-layer: #FFF; --mica-pane: #FFF;
+  --tip-bg: #FFF; --tip-text: #000; --on-accent: #FFF;
   color-scheme: light;
 }
+/* The dock's tooltip is the page's colour now, so it's outlined. */
+:root[data-contrast]:not([data-contrast="off"]) .dock-tip { outline: 1px solid var(--line); }
 /* Yellow accent in dark contrast: text sitting on the accent must be black. */
 :root[data-contrast="dark"] .btn-primary, :root[data-contrast="dark"] .qtile.on, :root[data-contrast="dark"] .g-go,
 :root[data-contrast="dark"] .nav-item.active, :root[data-contrast="dark"] .menu-item:hover { color: #000 !important; }
