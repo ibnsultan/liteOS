@@ -1,0 +1,42 @@
+/*
+|--------------------------------------------------------------------------
+| Sliders
+|--------------------------------------------------------------------------
+|
+| LiteOS's one slider, as Windows 11's: a thin track, filled in the accent from the start (or from 0, for a slider
+| that runs from below 0 to above it) to the thumb, and a thumb that's an accent dot in a ring of the colour the
+| slider sits on (--range-bg, set by each surface: a card, a pane, a flyout), so it seems to float over the track. On
+| hover the dot takes a slight tint, a little more while dragged; it never changes size. Every <input type="range">
+| in the shell and in apps gets it; range.js keeps the fill (--lo, --hi) in step with the value. The selectors carry no weight (:where), so an app's own slider that
+| means to look different (Photos' ticked straighten slider) only has to say so.
+|
+*/
+:root { --range-bg: var(--surface); --range-track: rgba(16, 24, 40, 0.28); --range-ring-shadow: 0 0 0 1px rgba(16, 24, 40, 0.12), 0 1px 2px rgba(16, 24, 40, 0.16); }
+:root[data-theme="dark"] { --range-track: rgba(255, 255, 255, 0.24); --range-ring-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+
+:where(input[type="range"]) {
+  -webkit-appearance: none; appearance: none; height: 22px; margin: 0; padding: 0; background: transparent; cursor: pointer;
+  --lo: 0%; --hi: 0%;
+}
+:where(input[type="range"]):disabled { cursor: default; opacity: 0.5; }
+:where(input[type="range"])::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 2px;
+  background: linear-gradient(to right, var(--range-track) var(--lo), var(--accent) var(--lo), var(--accent) var(--hi), var(--range-track) var(--hi));
+}
+:where(input[type="range"])::-moz-range-track {
+  height: 3px; border-radius: 2px;
+  background: linear-gradient(to right, var(--range-track) var(--lo), var(--accent) var(--lo), var(--accent) var(--hi), var(--range-track) var(--hi));
+}
+:where(input[type="range"])::-webkit-slider-thumb {
+  -webkit-appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -7.5px; border-radius: 50%;
+  border: 2px solid var(--range-bg); background: var(--accent); box-shadow: var(--range-ring-shadow); transition: background-color 0.12s;
+}
+:where(input[type="range"])::-moz-range-thumb {
+  box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--range-bg); background: var(--accent);
+  box-shadow: var(--range-ring-shadow); transition: background-color 0.12s;
+}
+:where(input[type="range"]):hover:not(:disabled)::-webkit-slider-thumb { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+:where(input[type="range"]):active:not(:disabled)::-webkit-slider-thumb { background: color-mix(in srgb, var(--accent) 74%, var(--text)); }
+:where(input[type="range"]):hover:not(:disabled)::-moz-range-thumb { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+:where(input[type="range"]):active:not(:disabled)::-moz-range-thumb { background: color-mix(in srgb, var(--accent) 74%, var(--text)); }
+:where(input[type="range"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

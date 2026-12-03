@@ -9,6 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sheets</title>
 @include('partials.app-favicon', ['app' => 'sheets'])
+<link rel="stylesheet" href="@versioned('assets/css/range.css')">
 <link rel="stylesheet" href="@versioned('assets/apps/sheets/index.css')">
 @include('partials.config')
 </head>
@@ -19,6 +20,7 @@
 <script src="@versioned('assets/js/apps.js')"></script>
 <script src="@versioned('assets/js/menu.js')"></script>
 <script src="@versioned('assets/js/usb.js')"></script>
+<script src="@versioned('assets/js/range.js')"></script>
 <script src="@versioned('assets/js/sdk.js')"></script>
 <script type="module" src="@versioned('assets/apps/sheets/app.js')"></script>
 </body>

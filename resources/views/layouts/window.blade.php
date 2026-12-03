@@ -8,6 +8,7 @@
 <title>{{ $title }}</title>
 @include('partials.app-favicon', ['app' => $app])
 <link rel="stylesheet" href="@versioned('assets/css/app.css')">
+<link rel="stylesheet" href="@versioned('assets/css/range.css')">
 <link rel="stylesheet" href="@versioned('assets/css/menu.css')">
 @foreach (array_filter($vendor, fn ($f) => str_ends_with($f, '.css')) as $library)
 <link rel="stylesheet" href="@versioned('assets/vendor/'.$library)">
@@ -20,6 +21,7 @@
 <body>
 {{ $slot }}
 
+<script src="@versioned('assets/js/range.js')"></script>
 <script src="@versioned('assets/js/icons.js')"></script>
 <script src="@versioned('assets/js/apps.js')"></script>
 <script src="@versioned('assets/js/menu.js')"></script>

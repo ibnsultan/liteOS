@@ -138,7 +138,8 @@ html, body { height: 100%; overflow: hidden; }
 .pl-play.paused .ico { margin-left: 2px; }
 .pl-skip { font-size: 7.5px; font-weight: 700; }
 .pl-vol { display: flex; align-items: center; }
-.pl-vol input { width: 0; opacity: 0; transition: width .18s, opacity .18s, margin .18s; accent-color: var(--pl-accent); }
+.pl { --range-bg: var(--surface-2); }
+.pl-vol input { width: 0; opacity: 0; transition: width .18s, opacity .18s, margin .18s; }
 .pl-vol:hover input, .pl-vol input:focus-visible { width: 90px; opacity: 1; margin: 0 8px 0 2px; }
 
 /* video now playing: dark window, the transport floats over the picture and hides when idle */

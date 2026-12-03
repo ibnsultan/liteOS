@@ -125,8 +125,7 @@ body { background: var(--page); }
 @keyframes st-fly-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduce"] .st-flyout { animation: none; }
 .st-slide { display: inline-flex; align-items: center; gap: 10px; }
-.st-range { width: 180px; accent-color: var(--accent); cursor: pointer; }
-.st-range:disabled { cursor: default; opacity: .5; }
+.st-range { width: 180px; }
 .st-num { min-width: 28px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .st-inline { display: inline-flex; align-items: center; gap: 8px; }
 .st-inline .input { width: 260px; background: var(--field); }
@@ -172,6 +171,7 @@ body { background: var(--page); }
 .st-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .st-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .st-card { background: var(--card); border-radius: var(--radius-l); overflow: hidden; }
+.st-row, .st-card { --range-bg: var(--card); }
 .st-card-h { padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 4px; }
 .st-card-h h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .st-card-h small { font-size: var(--fs-m); color: var(--muted); }

@@ -199,6 +199,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .lc-size { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: ew-resize; }
 
 .qs { width: 348px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.pop { --range-bg: var(--surface); }
 .qs .acct { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius-l); background: var(--surface); border: 1px solid var(--line); }
 .qs .acct .meta { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
 .qs .acct b { font-size: var(--fs-m); }
