@@ -1,0 +1,31 @@
+{
+  "id": "recorder",
+  "name": "Sound Recorder",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Record sound from a microphone and play it back.",
+  "author": "LiteOS",
+  "category": "Utilities",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "mic",
+  "colors": [
+    "#FF7043",
+    "#E64A19"
+  ],
+  "opens": [],
+  "window": {
+    "size": [
+      760,
+      500
+    ],
+    "minSize": [
+      420,
+      360
+    ],
+    "chrome": "custom",
+    "material": "mica",
+    "single": true
+  },
+  "permissions": []
+}
