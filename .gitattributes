@@ -8,6 +8,8 @@
 
 # leave the app bundles out of GitHub's language stats
 /public/assets/apps/** linguist-vendored
+/vendor-assets.mjs linguist-vendored
+/vite.config.js linguist-vendored
 
 /.github export-ignore
 CHANGELOG.md export-ignore
