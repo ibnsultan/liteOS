@@ -157,6 +157,63 @@
   const objectUrls = new Set();
   window.addEventListener('pagehide', () => { objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls.clear(); });
   const copyOwn = (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.copy', { paths, dest }));
+  /**
+   * The server's media tools (App\Services\MediaJobs): sound turned into another format, or parts of it kept, with
+   * ffmpeg on the server so a thin client never encodes it.
+   *   media.status() -> { available, formats, maxMb }
+   *   media.audio(blob, { to: 'mp3' | 'm4a' | 'wav' | ..., quality: 'low' | 'medium' | 'high' | 'same', keep: [[fromMs, toMs]] })
+   *     -> { blob, ms, ext, mime }
+   * Very large pictures (App\Services\PictureJobs, GD), for Photos: decoded on the server and read a part at a time.
+   *   media.picture(blob) -> { id, w, h, alpha }          the picture kept on the server for an hour at most
+   *   media.region(id, { x, y, w, h, s, preview }) -> Blob a part of it (its pixels as it shows), scaled by s (up to 1)
+   *   media.band(id, index, pngBlob)                     one band of the edited picture, from the top
+   *   media.join(id, { w, h, count, format, quality }) -> { blob, ext, mime }   the bands saved as one picture
+   *   media.close(id)                                    the picture let go
+   */
+  const media = {
+    status: () => q('media.status'),
+    async audio(blob, opts) {
+      const o = opts || {};
+      const fd = new FormData();
+      fd.append('file', blob, 'sound.' + (String(blob.type).includes('wav') ? 'wav' : 'bin'));
+      fd.append('to', o.to || 'mp3');
+      fd.append('quality', o.quality || 'medium');
+      if (o.keep) fd.append('keep', JSON.stringify(o.keep));
+      const r = await api('media.audio', fd);
+      const res = await fetch(endpoint('media.result') + '?id=' + encodeURIComponent(r.id), { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) throw new Error('The converted sound couldn’t be fetched from the server.');
+      return { blob: new Blob([await res.blob()], { type: r.mime }), ms: r.ms, ext: r.ext, mime: r.mime };
+    },
+    picture(blob) {
+      const fd = new FormData();
+      fd.append('file', blob, 'picture');
+      return api('media.picture', fd);
+    },
+    async region(id, o) {
+      const p = new URLSearchParams({ id, x: Math.round(o.x), y: Math.round(o.y), w: Math.round(o.w), h: Math.round(o.h), s: String(o.s || 1), preview: o.preview ? '1' : '0' });
+      const res = await fetch(endpoint('media.region') + '?' + p.toString(), { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error((j && j.message) || 'A part of the picture couldn’t be fetched from the server.');
+      }
+      return res.blob();
+    },
+    band(id, index, blob) {
+      const fd = new FormData();
+      fd.append('id', id);
+      fd.append('index', String(index));
+      fd.append('file', blob, 'band.png');
+      return api('media.band', fd);
+    },
+    async join(id, o) {
+      const r = await api('media.join', { id, w: o.w, h: o.h, count: o.count, format: o.format, quality: o.quality });
+      const res = await fetch(endpoint('media.result') + '?id=' + encodeURIComponent(r.id), { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) throw new Error('The saved picture couldn’t be fetched from the server.');
+      return { blob: new Blob([await res.blob()], { type: r.mime }), ext: r.ext, mime: r.mime };
+    },
+    close: (id) => api('media.close', { id }).catch(() => {}),
+  };
+
   const fs = {
     list: (path) => {
       const o = other(path);
@@ -788,6 +845,7 @@
     get system() { return current.system || {}; },
     api,
     fs,
+    media,
     win,
     tasks,
     perf,

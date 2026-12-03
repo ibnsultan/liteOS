@@ -83,6 +83,30 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Media Jobs
+    |--------------------------------------------------------------------------
+    |
+    | The server's sound and video work (App\Services\MediaJobs): where ffmpeg and ffprobe are (found on the PATH by
+    | default), how many jobs run at once on the server and for one account, the largest file and the longest
+    | recording taken, and how long one job may run (seconds). Photos' very large pictures (App\Services\PictureJobs,
+    | with GD): the largest picture edited (megapixels) and how many are decoded or saved at once.
+    |
+    */
+
+    'media' => [
+        'ffmpeg' => env('LITEOS_FFMPEG', 'ffmpeg'),
+        'ffprobe' => env('LITEOS_FFPROBE', 'ffprobe'),
+        'jobs' => (int) env('LITEOS_MEDIA_JOBS', 4),
+        'jobs_per_user' => (int) env('LITEOS_MEDIA_JOBS_PER_USER', 1),
+        'max_mb' => (int) env('LITEOS_MEDIA_MAX_MB', 300),
+        'max_seconds' => (int) env('LITEOS_MEDIA_MAX_SECONDS', 4 * 3600),
+        'timeout' => (int) env('LITEOS_MEDIA_TIMEOUT', 600),
+        'picture_max_mp' => (int) env('LITEOS_PICTURE_MAX_MP', 100),
+        'pictures' => (int) env('LITEOS_PICTURES_AT_ONCE', 2),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Apps Path
     |--------------------------------------------------------------------------
     |
