@@ -19,13 +19,8 @@ window.SSMarkup = function (OS, host) {
   const esc = (s) => OS.util.escape(s == null ? '' : s);
   const ico = (n, s) => OS.icon(n, s || 16);
 
-  const COLORS = ['#111111', '#FFFFFF', '#E3342F', '#F59E0B', '#16A34A', '#2F6FD6', '#7C3AED', '#DB2777', '#0891B2', '#8C929C', '#92400E', '#FACC15'];
-  const SHAPES = [
-    { id: 'arrow', label: 'Arrow', icon: 'arrow' },
-    { id: 'rect', label: 'Rectangle', icon: 'square' },
-    { id: 'ellipse', label: 'Ellipse', icon: 'circle' },
-    { id: 'line', label: 'Line', icon: 'line' },
-  ];
+  /** The colours, the shapes and how a mark is drawn are shared with Photos (assets/js/marks.js). */
+  const { COLORS, SHAPES } = window.LOS_marks;
   /** Zoom levels; 0: fit the window. */
   const ZOOMS = [0, 0.5, 1, 2];
 
@@ -52,65 +47,8 @@ window.SSMarkup = function (OS, host) {
   */
   const cropOf = () => { for (let i = st.ops.length - 1; i >= 0; i--) if (st.ops[i].t === 'crop') return st.ops[i]; return { x: 0, y: 0, w: st.W, h: st.H }; };
 
-  /**
-   * drawOp
-   *
-   * Draws one mark on a canvas. Blur is drawn in blocks big enough that text under them can't be read.
-   */
-  function drawOp(c, op) {
-    c.save();
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    if (op.t === 'pen' || op.t === 'hl') {
-      c.strokeStyle = op.color;
-      c.lineWidth = op.t === 'hl' ? op.size * 4 : op.size;
-      if (op.t === 'hl') { c.globalAlpha = 0.4; c.lineCap = 'square'; }
-      c.beginPath();
-      op.pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
-      if (op.pts.length === 1) c.lineTo(op.pts[0][0] + 0.1, op.pts[0][1]);
-      c.stroke();
-    } else if (op.t === 'line' || op.t === 'arrow') {
-      c.strokeStyle = op.color;
-      c.lineWidth = op.size;
-      c.beginPath();
-      c.moveTo(op.a[0], op.a[1]);
-      c.lineTo(op.b[0], op.b[1]);
-      if (op.t === 'arrow') {
-        const ang = Math.atan2(op.b[1] - op.a[1], op.b[0] - op.a[0]);
-        const len = Math.max(12, op.size * 4);
-        [-0.45, 0.45].forEach((d) => { c.moveTo(op.b[0], op.b[1]); c.lineTo(op.b[0] - len * Math.cos(ang + d), op.b[1] - len * Math.sin(ang + d)); });
-      }
-      c.stroke();
-    } else if (op.t === 'rect') {
-      c.strokeStyle = op.color;
-      c.lineWidth = op.size;
-      c.strokeRect(Math.min(op.a[0], op.b[0]), Math.min(op.a[1], op.b[1]), Math.abs(op.b[0] - op.a[0]), Math.abs(op.b[1] - op.a[1]));
-    } else if (op.t === 'ellipse') {
-      c.strokeStyle = op.color;
-      c.lineWidth = op.size;
-      c.beginPath();
-      c.ellipse((op.a[0] + op.b[0]) / 2, (op.a[1] + op.b[1]) / 2, Math.abs(op.b[0] - op.a[0]) / 2, Math.abs(op.b[1] - op.a[1]) / 2, 0, 0, Math.PI * 2);
-      c.stroke();
-    } else if (op.t === 'text') {
-      c.fillStyle = op.color;
-      c.font = op.size + 'px system-ui, "Segoe UI", sans-serif';
-      c.textBaseline = 'top';
-      op.text.split('\n').forEach((line, i) => c.fillText(line, op.x, op.y + i * op.size * 1.25));
-    } else if (op.t === 'blur') {
-      const r = norm(op);
-      if (r.w >= 1 && r.h >= 1) {
-        const k = Math.max(8, Math.min(24, Math.round(Math.min(r.w, r.h) / 4)));
-        const small = document.createElement('canvas');
-        small.width = Math.max(1, Math.round(r.w / k));
-        small.height = Math.max(1, Math.round(r.h / k));
-        small.getContext('2d').drawImage(c.canvas, r.x, r.y, r.w, r.h, 0, 0, small.width, small.height);
-        c.imageSmoothingEnabled = false;
-        c.drawImage(small, 0, 0, small.width, small.height, r.x, r.y, r.w, r.h);
-      }
-    }
-    c.restore();
-  }
-  const norm = (r) => ({ x: Math.min(r.x, r.x + r.w), y: Math.min(r.y, r.y + r.h), w: Math.abs(r.w), h: Math.abs(r.h) });
+  const drawOp = (c, op) => window.LOS_marks.draw(c, op);
+  const norm = window.LOS_marks.norm;
 
   /** The whole picture with every mark on it (crop not applied). */
   function composed() {

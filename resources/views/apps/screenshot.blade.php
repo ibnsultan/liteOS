@@ -4,7 +4,7 @@
      in Whiteboard, Save and Copy on the right; More holds Open file, Save as, zoom and Settings. A narrow window puts
      the markup tools in a bar along the bottom. The desktop does the capturing (public/assets/js/capture.js,
      OS.capture in the SDK), so the keys Ctrl+Alt+S, PrtSc, Alt+PrtSc and Shift+PrtSc work without this window open. --}}
-<x-layout-window app="screenshot" title="Screenshot" :styles="['screenshot.css']" :scripts="['markup.js', 'app.js']">
+<x-layout-window app="screenshot" title="Screenshot" :styles="['screenshot.css']" :shared="['marks.js']" :scripts="['markup.js', 'app.js']">
 <div class="app ss" id="app">
   <header class="ss-title" id="titlebar">
     <span class="ss-title-icon" id="tbIcon" aria-hidden="true"></span>
