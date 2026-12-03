@@ -1581,21 +1581,23 @@
       const pct = usage ? Math.min(100, Math.round((usage.used / usage.quota) * 100)) : 0;
       pops.innerHTML = '<div class="pop stack qs-pop' + (popPosition('qs').includes('top:') ? ' from-top' : '') + '" style="' + popPosition('qs') + '" role="dialog" aria-label="Quick settings">' +
         (s.taskbar === 'classic' ? mediaCards(true) : '') + '<div class="pcard qs w11">' +
-        '<div class="qgrid">' +
-        qTile('q-theme', effectiveTheme() === 'dark', 'qs-dark', 'Dark mode') +
-        qTile('q-night', s.nightLight, 'qs-night', 'Night light') +
-        qTile('q-dnd', s.dnd, 'qs-focus', 'Focus', 'Do not disturb') +
-        qTile('q-taskbar', s.taskbar === 'classic', 'qs-taskbar', 'Classic taskbar') +
-        qTile('q-glass', s.transparency !== false, 'qs-glass', 'Transparency') +
-        qTile('q-a11y', s.textSize && s.textSize !== 'default', 'qs-access', 'Accessibility', 'Larger text', 'q-a11y-more') +
-        (devHas('bluetooth') && DEV.bt && DEV.bt.present ? qTile('q-bt', DEV.bt.powered, 'qs-bluetooth', 'Bluetooth', 'Bluetooth', 'q-bt-more') : '') +
-        '</div>' +
+        qPages([
+          qTile('q-theme', effectiveTheme() === 'dark', 'qs-dark', 'Dark mode'),
+          qTile('q-night', s.nightLight, 'qs-night', 'Night light'),
+          canFullScreen() ? qTile('q-full', !!document.fullscreenElement, 'qs-full', 'Full screen', document.fullscreenElement ? 'Leave full screen' : 'Full screen') : '',
+          qTile('q-dnd', s.dnd, 'qs-focus', 'Focus', 'Do not disturb'),
+          qTile('q-taskbar', s.taskbar === 'classic', 'qs-taskbar', 'Classic taskbar'),
+          qTile('q-glass', s.transparency !== false, 'qs-glass', 'Transparency'),
+          qTile('q-a11y', s.textSize && s.textSize !== 'default', 'qs-access', 'Accessibility', 'Larger text', 'q-a11y-more'),
+          devHas('bluetooth') && DEV.bt && DEV.bt.present ? qTile('q-bt', DEV.bt.powered, 'qs-bluetooth', 'Bluetooth', 'Bluetooth', 'q-bt-more') : '',
+        ]) +
         '<div class="qsliders">' + sliderRow('brightness') + sliderRow('volume') + '</div>' +
         '<div class="qfoot">' + avatar(u, 30) + '<span class="meta"><b>' + esc(u.name) + '</b><small>' + (usage ? fmtSize(usage.used) + ' of ' + fmtSize(usage.quota) : u.role === 'guest' ? 'Guest' : 'Storage…') + '</small>' +
         '<span class="meter"><i style="width:' + pct + '%"></i></span></span>' +
         '<button class="ibtn" data-act="open-settings" title="Settings" aria-label="Settings">' + ICON('settings', 17) + '</button>' +
         (canLock() ? '<button class="ibtn" data-act="lock" title="Lock" aria-label="Lock">' + ICON('lock', 17) + '</button>' : '') +
         '<button class="ibtn" data-act="power" title="Power" aria-label="Power options">' + ICON('power', 17) + '</button></div></div></div>';
+      wireQPages();
     }
   }
 
@@ -2079,6 +2081,46 @@
    * The icon is from the tiles' own glyph family (icons.js qs-*), drawn as glyphs: never swapped for a picture from
    * the icon set.
    */
+  /**
+   * Full screen is offered in a browser that allows it, never on a LiteLink device: LiteLink shows LiteOS full screen
+   * itself, as a kiosk.
+   */
+  const canFullScreen = () => !!document.fullscreenEnabled && !(typeof window.LiteLink === 'object' && window.LiteLink) && !DEV.ll;
+  function toggleFullScreen() {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    Promise.resolve(p).catch((e) => notify(e.message, { type: 'error', title: 'Full screen' }));
+  }
+  document.addEventListener('fullscreenchange', () => { if (UI.pop === 'qs') renderPop(); });
+
+  /**
+   * Quick settings' tiles, six to a page (two rows of three). More than six make more pages, one above the other:
+   * the wheel or a swipe moves a page at a time, and dots at the side show which page is up, as in Windows 11.
+   */
+  function qPages(tiles) {
+    const list = tiles.filter(Boolean);
+    const pages = [];
+    for (let i = 0; i < list.length; i += 6) pages.push(list.slice(i, i + 6));
+    if (pages.length < 2) return '<div class="qgrid">' + list.join('') + '</div>';
+    const at = Math.min(UI.qsPage || 0, pages.length - 1);
+    return '<div class="qpager"><div class="qpages">' + pages.map((p) => '<div class="qgrid">' + p.join('') + '</div>').join('') + '</div>' +
+      '<div class="qdots" role="tablist" aria-label="Quick settings pages">' + pages.map((p, i) => '<button class="qdot' + (i === at ? ' on' : '') + '" data-act="q-page" data-page="' + i + '" role="tab" aria-selected="' + (i === at) + '" aria-label="Page ' + (i + 1) + ' of ' + pages.length + '"></button>').join('') + '</div></div>';
+  }
+  /** Every page as tall as a full one, back on the page that was up, and the dots following the scroll. */
+  function wireQPages() {
+    const box = $('#pops .qpages', root);
+    if (!box) return;
+    const grids = [...box.children];
+    const h = grids[0].offsetHeight;
+    box.parentElement.style.setProperty('--qpage-h', h + 'px');
+    box.scrollTop = Math.min(UI.qsPage || 0, grids.length - 1) * h;
+    box.addEventListener('scroll', () => {
+      const at = Math.round(box.scrollTop / h);
+      if (at === UI.qsPage) return;
+      UI.qsPage = at;
+      $$('.qdot', box.parentElement).forEach((d, i) => { d.classList.toggle('on', i === at); d.setAttribute('aria-selected', String(i === at)); });
+    }, { passive: true });
+  }
+
   function qTile(act, on, icon, label, title, more) {
     const t = title || label;
     const main = '<button class="qtile' + (on ? ' on' : '') + (more ? ' split' : '') + '" data-act="' + act + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + esc(t) + '" title="' + esc(t) + '">' +
@@ -4254,6 +4296,8 @@
       case 'q-theme': saveSettings({ theme: effectiveTheme() === 'dark' ? 'light' : 'dark' }); break;
       case 'q-night': saveSettings({ nightLight: !set().nightLight }); break;
       case 'q-dnd': saveSettings({ dnd: !set().dnd }); break;
+      case 'q-full': toggleFullScreen(); break;
+      case 'q-page': { const box = $('#pops .qpages', root); UI.qsPage = +t.dataset.page; if (box) box.scrollTo({ top: UI.qsPage * box.firstElementChild.offsetHeight, behavior: 'smooth' }); break; }
       case 'q-mute':
         if (devAudio()) {
           DEV.audio = Object.assign({}, DEV.audio, { muted: !DEV.audio.muted });
