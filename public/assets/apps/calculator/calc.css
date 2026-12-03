@@ -2,6 +2,15 @@
 body { background: var(--surface-2); user-select: none; }
 .calc { height: 100vh; }
 
+/* what screen readers are told (say()): there for them, not seen */
+.calc-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* keep on top (OS.win.compact): the display and the keys alone */
+body.compact .mode-btn, body.compact .mem-row { display: none; }
+body.compact .calc-head { height: 36px; }
+body.compact .keypad { height: 68%; min-height: 200px; }
+#topBtn[aria-pressed="true"] { color: var(--accent-ink); }
+
 .calc-head { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
 .mode-btn {
   height: 34px; padding: 0 8px 0 10px; border: none; border-radius: var(--radius); background: transparent; cursor: pointer;
@@ -206,6 +215,26 @@ body.pane-over .keypad .key.eq, :root.in-shell body.pane-over .keypad .key.eq { 
   .display { min-height: 64px; }
   .value { font-size: 34px; }
 }
+
+/* High contrast (Settings › Accessibility): solid colours, every key outlined, what is on in the accent with black or
+   white on it; no Mica. */
+:root[data-contrast]:not([data-contrast="off"]),
+:root[data-contrast]:not([data-contrast="off"]) body,
+:root[data-contrast]:not([data-contrast="off"]) .app { background: var(--bg) !important; }
+:root[data-contrast="dark"] { --hc-on-accent: #000; }
+:root[data-contrast="light"] { --hc-on-accent: #fff; }
+:root[data-contrast]:not([data-contrast="off"]) .key { background: var(--surface) !important; color: var(--text); border: 1px solid var(--line); }
+:root[data-contrast]:not([data-contrast="off"]) :is(.key, .mem-key, .bar-btn, .radix-row, .mode-row, .st-opt, .h-row, .m-row, .day, .bit):hover:not(:disabled),
+:root[data-contrast]:not([data-contrast="off"]) .key.down { background: var(--hover) !important; outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-contrast]:not([data-contrast="off"]) .key:disabled { color: var(--disabled); border-color: var(--disabled); }
+:root[data-contrast]:not([data-contrast="off"]) .key.eq,
+:root[data-contrast]:not([data-contrast="off"]) :is(.key.toggle.on, .bar-btn.on, .radix-row.on, .mode-row.on, .st-opt.on, .day.on) { background: var(--accent) !important; color: var(--hc-on-accent) !important; border-color: var(--accent); }
+:root[data-contrast]:not([data-contrast="off"]) .radix-row.on .radix-name { color: var(--hc-on-accent); }
+:root[data-contrast]:not([data-contrast="off"]) :is(.mem-key, .bar-btn):disabled { color: var(--disabled); }
+:root[data-contrast]:not([data-contrast="off"]) :is(.combo, .date-btn, .date-num .input) { background: var(--surface) !important; border: 1px solid var(--line); }
+:root[data-contrast]:not([data-contrast="off"]) .conv-value { color: var(--text); }
+:root[data-contrast]:not([data-contrast="off"]) .calc-pane.over { background: var(--bg); }
+:root[data-contrast]:not([data-contrast="off"]) .bit.on { color: var(--accent-ink); }
 
 /* Mica, as Calculator in Windows 11: inside the desktop with Transparency effects on, the window is frosted glass
    (os.css) and the keys are see-through layers on it; the pane over the keypad blurs what's under it. */
