@@ -1,4 +1,11 @@
-/* LiteOS Media — video and audio from the user's drive. */
+/*
+|--------------------------------------------------------------------------
+| LiteOS Media
+|--------------------------------------------------------------------------
+|
+| Video and audio from the user's drive.
+|
+*/
 LiteOS.ready((OS) => {
   'use strict';
   const U = OS.util;
@@ -28,16 +35,23 @@ LiteOS.ready((OS) => {
   };
   const userKey = (OS.user && OS.user.username) || 'me';
 
-  // "back 10" / "forward 30" icons: a circular arrow with the number inside
+  /** "back 10" / "forward 30" icons: a circular arrow with the number inside. */
   const skipIcon = (n, fwd) => '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
     (fwd ? '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>' : '<path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 4v4h4"/>') +
     '<text x="12" y="15.2" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none" font-family="Segoe UI, system-ui, sans-serif">' + n + '</text></svg>';
 
-  // ------------------------------------------------------------ elements
+  /*
+  |--------------------------------------------------------------------------
+  | Elements
+  |--------------------------------------------------------------------------
+  */
   const pl = $('#pl');
   const stage = $('#stage');
   const v = $('#video');
-  // the taskbar preview: the video's current picture while one is showing; otherwise the shell's snapshot of the window
+  /**
+   * The taskbar preview: the video's current picture while one is showing; otherwise the shell's snapshot of the
+   * window.
+   */
   OS.win.preview(() => (v.videoWidth && v.readyState >= 2 && !v.closest('[hidden]') ? v : null));
   const seek = $('#seek');
   $$('[data-i]').forEach((el) => { el.outerHTML = ic(el.dataset.i, 17); });
@@ -48,11 +62,11 @@ LiteOS.ready((OS) => {
   $('#backTenBtn').innerHTML = skipIcon(10, false);
   $('#fwdBtn').innerHTML = skipIcon(30, true);
   $('#tbIcon').src = window.LOS_appIconUrl('media');
-  // mini player buttons
+  /** Mini player buttons. */
   $('#nowView').insertAdjacentHTML('beforeend', '<div class="pl-mini-bar"><button data-mini="play" title="Play / pause" aria-label="Play or pause"></button>' +
     '<button data-mini="open" title="Back to the video" aria-label="Back to the video">' + ic('expand', 15) + '</button>' +
     '<button data-mini="close" title="Stop" aria-label="Stop">' + ic('x', 15) + '</button></div>');
-  // the loader is the LiteOS kite with a band of light sweeping over it (the boot screen's shimmer)
+  /** The loader is the LiteOS kite with a band of light sweeping over it (the boot screen's shimmer). */
   fetch('../../assets/img/kite-white.svg').then((r) => r.text()).then((svg) => {
     const m = /\sd="([^"]+)"/.exec(svg);
     if (!m) return;
@@ -63,25 +77,31 @@ LiteOS.ready((OS) => {
       '<g transform="translate(20 20)"><path d="' + d + '" fill="#f2f5fa" fill-rule="evenodd" opacity=".3"/><path d="' + d + '" fill="#f2f5fa" fill-rule="evenodd" mask="url(#plShim)"/></g></svg>';
   }).catch(() => {});
 
-  // the window buttons are drawn by the shell over the right of our title bar
+  /** The window buttons are drawn by the shell over the right of our title bar. */
   if (OS.win.controlsWidth) {
     $('#titlebar').style.paddingRight = (OS.win.controlsWidth + 8) + 'px';
     OS.win.dragRegion($('#titlebar'), (t) => !t.closest('button'));
   }
 
-  // ------------------------------------------------------------ state
+  /*
+  |--------------------------------------------------------------------------
+  | State
+  |--------------------------------------------------------------------------
+  */
   const st = {
     queue: [], idx: -1,
     shuffle: store.get('shuffle', false),
-    repeat: store.get('repeat', 'off'), // off | all | one
+    /** off | all | one */
+    repeat: store.get('repeat', 'off'),
     rate: 1,
     volume: store.get('volume', 1),
     muted: false,
-    view: 'home', // home | music | videos | queue | now
+    /** home | music | videos | queue | now */
+    view: 'home',
   };
   const cur = () => st.queue[st.idx] || null;
 
-  // Volume: our own level sits inside the system (top bar) volume, which the SDK applies.
+  /** Volume: our own level sits inside the system (top bar) volume, which the SDK applies. */
   function applyVolume() {
     const s = OS.settings || {};
     const master = s.muted ? 0 : (s.volume == null ? 80 : s.volume) / 100;
@@ -92,19 +112,27 @@ LiteOS.ready((OS) => {
   OS.onSettings(() => setTimeout(applyVolume, 0));
   applyVolume();
 
-  // ------------------------------------------------------------ cover colours
+  /*
+  |--------------------------------------------------------------------------
+  | Cover colours
+  |--------------------------------------------------------------------------
+  */
   const COVERS = [['#FF8A5B', '#E5484D'], ['#5B93EA', '#6B4CCB'], ['#3DBB7E', '#0F7A6E'], ['#F2C94C', '#DD630A'], ['#F0679A', '#8E4EC6'], ['#3FB3D1', '#2F6FD6']];
   const coverOf = (name) => COVERS[[...String(name)].reduce((a, c) => a + c.charCodeAt(0), 0) % COVERS.length];
   const coverBg = (name) => { const c = coverOf(name); return 'linear-gradient(145deg,' + c[0] + ',' + c[1] + ')'; };
 
-  // ------------------------------------------------------------ views
+  /*
+  |--------------------------------------------------------------------------
+  | Views
+  |--------------------------------------------------------------------------
+  */
+  /** Leaving a video keeps it playing in a small window in the corner (click it to come back). */
   function showView(view) {
     if (view === 'now' && !cur()) view = 'home';
     st.view = view;
     $$('.pl-page').forEach((p) => { p.hidden = p.dataset.page !== view; });
     $$('.pl-nav-item[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
     const now = view === 'now';
-    // Leaving a video keeps it playing in a small window in the corner (click it to come back).
     const mini = !now && isVideoItem(cur()) && !!v.getAttribute('src');
     pl.classList.toggle('mini', mini);
     $('#nowView').hidden = !now && !mini;
@@ -196,7 +224,7 @@ LiteOS.ready((OS) => {
       '<button class="pl-row-x" data-rm="' + i + '" title="Remove from queue" aria-label="Remove from queue">' + ic('x', 14) + '</button></div>').join('');
   }
 
-  // clicks on tiles and rows
+  /** Clicks on tiles and rows. */
   document.addEventListener('click', (e) => {
     const o = e.target.closest('[data-open]');
     if (o) { openPath(o.dataset.open); return; }
@@ -218,7 +246,11 @@ LiteOS.ready((OS) => {
     if (row) playIndex(+row.dataset.i, { stay: true });
   });
 
-  // ------------------------------------------------------------ queue building
+  /*
+  |--------------------------------------------------------------------------
+  | Queue building
+  |--------------------------------------------------------------------------
+  */
   async function folderMedia(dir, kind) {
     try {
       const list = await OS.fs.list(dir);
@@ -265,8 +297,18 @@ LiteOS.ready((OS) => {
     if (!quiet) OS.notify(items.length === 1 ? '“' + U.stem(items[0].name) + '” will play next in line.' : items.length + ' files will play after the current one.', { title: 'Added to queue' });
   }
 
-  // ------------------------------------------------------------ playback
+  /*
+  |--------------------------------------------------------------------------
+  | Playback
+  |--------------------------------------------------------------------------
+  */
   let saveTimer = 0;
+  /**
+   * playIndex
+   *
+   * A file on a USB stick (LiteLink device) is read from the stick, then played from memory (up to 64 MB). The
+   * transport then shows what's now playing.
+   */
   function playIndex(i, opts) {
     if (i < 0 || i >= st.queue.length) return;
     savePosition();
@@ -280,7 +322,6 @@ LiteOS.ready((OS) => {
     pl.classList.toggle('live', live);
     if (live) playLive(it);
     else if (OS.fs.isUsb(it.path)) {
-      // on a USB stick (LiteLink device): read from the stick, then played from memory (up to 64 MB)
       v.removeAttribute('src');
       OS.fs.objectUrl(it.path).then((url) => { if (cur() === it) { v.src = url; v.play().catch(() => {}); } }, (err) => {
         if (cur() !== it) return;
@@ -293,7 +334,6 @@ LiteOS.ready((OS) => {
     const isAudio = it.kind === 'audio';
     $('#audioView').hidden = !isAudio;
     if (isAudio) paintCover(it);
-    // transport: now playing
     $('#nowBtn').disabled = false;
     $('#barTitle').textContent = titleOf(it);
     $('#barSub').textContent = whereOf(it);
@@ -367,7 +407,11 @@ LiteOS.ready((OS) => {
   function toggleMute() { st.muted = !st.muted; applyVolume(); updateButtons(); flash(st.muted ? 'Muted' : Math.round(st.volume * 100) + '%'); }
   function setRate(r) { st.rate = r; v.playbackRate = r; flash(r + '×'); }
 
-  // ------------------------------------------------------------ resume where you left off
+  /*
+  |--------------------------------------------------------------------------
+  | Resume where you left off
+  |--------------------------------------------------------------------------
+  */
   const posKey = (p) => 'pos.' + userKey + '.' + p;
   function savePosition() {
     const it = cur();
@@ -390,7 +434,11 @@ LiteOS.ready((OS) => {
     setTimeout(() => { box.hidden = true; }, 9000);
   }
 
-  // ------------------------------------------------------------ subtitles
+  /*
+  |--------------------------------------------------------------------------
+  | Subtitles
+  |--------------------------------------------------------------------------
+  */
   function clearTracks() {
     Array.from(v.querySelectorAll('track')).forEach((t) => { if (t.src.startsWith('blob:')) URL.revokeObjectURL(t.src); t.remove(); });
   }
@@ -445,7 +493,11 @@ LiteOS.ready((OS) => {
     flash(showing === -1 ? 'Subtitles on' : 'Subtitles off');
   }
 
-  // ------------------------------------------------------------ song view: cover + visualiser
+  /*
+  |--------------------------------------------------------------------------
+  | Song view: cover + visualiser
+  |--------------------------------------------------------------------------
+  */
   function paintCover(it) {
     const c = coverOf(it.name);
     $('#cover').style.background = coverBg(it.name);
@@ -495,7 +547,12 @@ LiteOS.ready((OS) => {
     loop();
   }
 
-  // ------------------------------------------------------------ UI updates
+  /*
+  |--------------------------------------------------------------------------
+  | UI updates
+  |--------------------------------------------------------------------------
+  */
+  /** Also sets the "now playing" marker in lists. */
   function updateButtons() {
     const playing = !v.paused && !v.ended;
     const has = !!cur();
@@ -525,7 +582,6 @@ LiteOS.ready((OS) => {
     $('#fsBtn').disabled = !has;
     setIcon('#fsBtn', document.fullscreenElement ? 'restore' : 'expand');
     $('#fsBtn').title = document.fullscreenElement ? 'Exit full screen (F)' : 'Full screen (F)';
-    // the "now playing" marker in lists
     $$('.pl-row.now .pl-row-art').forEach((a) => { a.innerHTML = ic(playing ? 'volume' : (cur() && cur().kind === 'audio' ? 'music' : 'video'), 15); });
     $$('.pl-ch.now').forEach((c) => c.classList.remove('now'));
     if (cur() && cur().kind === 'live') $$('.pl-ch').forEach((c) => { if (c.dataset.ch === cur().path) c.classList.add('now'); });
@@ -553,7 +609,7 @@ LiteOS.ready((OS) => {
     f.classList.remove('show'); void f.offsetWidth; f.classList.add('show');
   }
 
-  // hide the transport over a playing video after a moment without the mouse
+  /** Hide the transport over a playing video after a moment without the mouse. */
   let idleTimer = 0;
   function wake() {
     pl.classList.remove('idle');
@@ -590,7 +646,11 @@ LiteOS.ready((OS) => {
     } catch (e) { /* not supported */ }
   }
 
-  // ------------------------------------------------------------ media events
+  /*
+  |--------------------------------------------------------------------------
+  | Media events
+  |--------------------------------------------------------------------------
+  */
   v.addEventListener('play', () => {
     if (cur() && cur().kind === 'audio') { ensureAudioGraph(); if (actx && actx.state === 'suspended') actx.resume(); }
     applyVolume(); updateButtons(); wake();
@@ -603,14 +663,19 @@ LiteOS.ready((OS) => {
   v.addEventListener('loadstart', () => { if (cur() && v.getAttribute('src')) $('#spinner').hidden = false; });
   ['playing', 'canplay', 'pause', 'error', 'emptied'].forEach((ev) => v.addEventListener(ev, () => { $('#spinner').hidden = true; }));
   v.addEventListener('ended', () => { if (cur()) store.set(posKey(cur().path), null); next(true); });
+  /** Live channels handle their own errors. */
   v.addEventListener('error', () => {
-    if (!cur() || !v.getAttribute('src') || cur().kind === 'live') return; // live channels handle their own errors
+    if (!cur() || !v.getAttribute('src') || cur().kind === 'live') return;
     const e = $('#error');
     e.innerHTML = '<b>Can’t play this file</b>“' + esc(cur().name) + '” is in a format this browser can’t play (' + esc(U.ext(cur().name).toUpperCase()) + '). MP4 (H.264), WebM, MP3, OGG and WAV work everywhere.';
     e.hidden = false;
   });
 
-  // ------------------------------------------------------------ transport: mouse
+  /*
+  |--------------------------------------------------------------------------
+  | Transport: mouse
+  |--------------------------------------------------------------------------
+  */
   $('#playBtn').addEventListener('click', togglePlay);
   $('#prevBtn').addEventListener('click', prev);
   $('#nextBtn').addEventListener('click', () => next(false));
@@ -659,7 +724,7 @@ LiteOS.ready((OS) => {
   $('#playAllMusic').addEventListener('click', async () => playList((await library()).audio.map((f) => f.path), false));
   $('#shuffleAllMusic').addEventListener('click', async () => playList((await library()).audio.map((f) => f.path), true));
 
-  // seek bar with hover time and dragging
+  /** Seek bar with hover time and dragging. */
   function seekRatio(e) { const r = seek.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); }
   seek.addEventListener('pointermove', (e) => {
     const x = seekRatio(e);
@@ -677,14 +742,14 @@ LiteOS.ready((OS) => {
     seek.addEventListener('pointerup', up);
   });
 
-  // the picture: click to play/pause, double-click for full screen
+  /** The picture: click to play/pause, double-click for full screen. */
   let clickTimer = 0;
   stage.addEventListener('click', (e) => {
     if (e.target.closest('.pl-resume, .pl-error')) return;
     clearTimeout(clickTimer);
     clickTimer = setTimeout(() => { togglePlay(); flash(v.paused ? 'pause' : 'play'); }, 220);
   });
-  // the mini player: its buttons, or click anywhere on it to go back to the video
+  /** The mini player: its buttons, or click anywhere on it to go back to the video. */
   $('#nowView').addEventListener('click', (e) => {
     if (!pl.classList.contains('mini')) return;
     e.stopPropagation();
@@ -735,7 +800,11 @@ LiteOS.ready((OS) => {
 
 
 
-  // ============================================================ Photos
+  /*
+  |--------------------------------------------------------------------------
+  | Photos
+  |--------------------------------------------------------------------------
+  */
   /** The built-in picture wallpapers, shown in Photos for everyone (they can't be deleted). */
   const WALL_PHOTOS = (window.LOS_WALLPAPERS || []).map((w) => {
     const m = /url\(([^)]+)\)/.exec(w.css || '');
@@ -743,8 +812,15 @@ LiteOS.ready((OS) => {
   }).filter(Boolean);
   const photoSrc = (e) => (e.builtin ? e.url : OS.fs.rawUrl(e.path));
   let photoList = [];
-  const photoRatio = {}; // photo url -> width / height
+  /** Photo url -> width / height. */
+  const photoRatio = {};
 
+  /**
+   * renderPhotos
+   *
+   * Justified rows: each tile grows in proportion to its photo's shape, so every row is the same height and fills the
+   * width. Shapes are learned as photos load, then remembered.
+   */
   function renderPhotos() {
     const box = $('#photoList');
     library().then((lib) => {
@@ -760,8 +836,6 @@ LiteOS.ready((OS) => {
         last.list.push(i);
       });
       if (WALL_PHOTOS.length) groups.push({ label: 'Wallpapers', list: WALL_PHOTOS.map((w, j) => mine.length + j), walls: true });
-      // Justified rows: each tile grows in proportion to its photo's shape, so every row is the
-      // same height and fills the width. Shapes are learned as photos load, then remembered.
       const tileOf = (idx, g) => {
         const e = photoList[idx];
         const src = photoSrc(e);
@@ -788,7 +862,8 @@ LiteOS.ready((OS) => {
   }
   /**
    * Justified rows, like Google Photos: photos keep their shape, every full row is filled edge to
-   * edge, and no row is taller than ROW_H (a row that can't be filled, like the last, stays at ROW_H).
+   * edge, and no row is taller than ROW_H (a row that can't be filled, like the last, stays at ROW_H). The last tile
+   * of a full row soaks up rounding.
    */
   function justifyPhotos() {
     const GAP = 4;
@@ -800,7 +875,7 @@ LiteOS.ready((OS) => {
       const place = (items, h, full) => items.forEach((t, i) => {
         t.style.height = Math.floor(h) + 'px';
         t.style.width = Math.floor(+t.dataset.r * h) + 'px';
-        t.style.flexGrow = full && i === items.length - 1 ? '1' : '0'; // soaks up rounding
+        t.style.flexGrow = full && i === items.length - 1 ? '1' : '0';
       });
       Array.from(grid.children).forEach((t) => {
         row.push(t); sum += +t.dataset.r || 1.5;
@@ -846,18 +921,23 @@ LiteOS.ready((OS) => {
     finally { tvBusy(''); }
   }
 
-  // ------------------------------------------------------------ the viewer: zoom, pan, rotate, slideshow
+  /*
+  |--------------------------------------------------------------------------
+  | The viewer: zoom, pan, rotate, slideshow
+  |--------------------------------------------------------------------------
+  */
   const viewer = $('#viewer');
   const vImg = $('#vImg');
   const vStage = $('#vStage');
   const PV = { list: [], i: 0, zoom: 1, rot: 0, tx: 0, ty: 0, base: 1, timer: null, open: false };
 
+  /** A video shouldn't keep playing behind a photo. */
   function openViewer(list, i, slideshow) {
     if (!list.length) return;
     PV.list = list.slice();
     PV.open = true;
     viewer.hidden = false;
-    if (!v.paused && isVideoItem(cur())) v.pause(); // a video shouldn't keep playing behind a photo
+    if (!v.paused && isVideoItem(cur())) v.pause();
     showPhoto(i);
     setSlideshow(!!slideshow);
     viewer.focus({ preventScroll: true });
@@ -869,6 +949,13 @@ LiteOS.ready((OS) => {
     vImg.removeAttribute('src');
     OS.win.setTitle(cur() ? titleOf(cur()) + ' — Media' : 'Media');
   }
+  /**
+   * showPhoto
+   *
+   * A photo on a USB stick (LiteLink device) is read from the stick first; a stick's photo is read when shown, so the
+   * next one is loaded ahead only when it isn't on a stick. Built-in wallpapers aren't files on the drive, and nothing
+   * is deleted from a USB stick.
+   */
   function showPhoto(i) {
     const n = PV.list.length;
     if (!n) { closeViewer(); return; }
@@ -879,18 +966,18 @@ LiteOS.ready((OS) => {
     vImg.style.visibility = 'hidden';
     vImg.onload = () => { photoBase(); photoTransform(); vImg.style.visibility = ''; requestAnimationFrame(() => vStage.classList.remove('nofx')); };
     vImg.onerror = () => { vImg.style.visibility = 'hidden'; OS.notify('“' + e.name + '” couldn’t be loaded. The file may be damaged or in a format the browser can’t show.', { type: 'error', title: 'Can’t open photo' }); };
-    // a photo on a USB stick (LiteLink device) is read from the stick first
     if (!e.builtin && OS.fs.isUsb(e.path)) OS.fs.objectUrl(e.path).then((url) => { if (PV.list[PV.i] === e) vImg.src = url; }, () => vImg.onerror());
     else vImg.src = photoSrc(e);
-    $('#vShow').hidden = $('#vDelete').hidden = !!e.builtin; // built-in wallpapers aren't files on the drive
-    if (!e.builtin && OS.fs.isUsb(e.path)) $('#vDelete').hidden = true; // nothing is deleted from a USB stick
+    $('#vShow').hidden = $('#vDelete').hidden = !!e.builtin;
+    $('#vEdit').hidden = !!e.builtin || !window.LOS_editsPicture(e.name);
+    if (!e.builtin && OS.fs.isUsb(e.path)) $('#vDelete').hidden = true;
     vImg.alt = e.name;
     $('#vName').textContent = e.name;
     $('#vIndex').textContent = n > 1 ? (PV.i + 1) + ' of ' + n : '';
     $('#vPrev').hidden = $('#vNext').hidden = n < 2;
     OS.win.setTitle(e.name + ' — Media');
     const nx = n > 1 ? PV.list[(PV.i + 1) % n] : null;
-    if (nx && (nx.builtin || !OS.fs.isUsb(nx.path))) { const pre = new Image(); pre.src = photoSrc(nx); } // (a stick's photo is read when shown)
+    if (nx && (nx.builtin || !OS.fs.isUsb(nx.path))) { const pre = new Image(); pre.src = photoSrc(nx); }
   }
   function photoBase() {
     const w = vImg.naturalWidth || 1; const h = vImg.naturalHeight || 1;
@@ -954,12 +1041,18 @@ LiteOS.ready((OS) => {
     OS.open('files', { path: dir, select: e.path });
   });
   $('#vDelete').addEventListener('click', deletePhoto);
+  /** Edit: the photo showing, in Photos (a built-in wallpaper isn't a file to edit). */
+  const editPhoto = () => {
+    const e = PV.list[PV.i];
+    if (e && !e.builtin && window.LOS_editsPicture(e.name)) OS.open('photos', { path: e.path });
+  };
+  $('#vEdit').addEventListener('click', editPhoto);
+  /** A photo on a USB stick (LiteLink device) is copied into Pictures first: the stick won't always be there. */
   $('#vWall').addEventListener('click', async () => {
     const e = PV.list[PV.i];
     if (!e) return;
     try {
       let path = e.path;
-      // a photo on a USB stick (LiteLink device) is copied into Pictures first: the stick won't always be there
       if (!e.builtin && OS.fs.isUsb(path)) {
         const [made] = await OS.fs.upload('/Pictures', [new File([await OS.fs.readBlob(path)], e.name)]);
         path = (made && made.path) || '/Pictures/' + e.name;
@@ -995,31 +1088,40 @@ LiteOS.ready((OS) => {
   vStage.addEventListener('pointerup', endPDrag);
   vStage.addEventListener('pointercancel', endPDrag);
   window.addEventListener('resize', () => { if (PV.open && vImg.naturalWidth) { photoBase(); photoTransform(); } });
-  // the viewer's keys come first while it is open
+  /** The viewer's keys come first while it is open. */
   document.addEventListener('keydown', (ev) => {
     if (!PV.open) return;
     const k = ev.key;
     const map = { Escape: closeViewer, ArrowLeft: () => stepPhoto(-1), ArrowRight: () => stepPhoto(1), '+': () => photoZoom(1.25), '=': () => photoZoom(1.25),
-      '-': () => photoZoom(0.8), _: () => photoZoom(0.8), 0: photoFit, r: photoRotate, R: photoRotate, ' ': () => setSlideshow(!PV.timer), Delete: deletePhoto };
+      '-': () => photoZoom(0.8), _: () => photoZoom(0.8), 0: photoFit, r: photoRotate, R: photoRotate, e: editPhoto, E: editPhoto, ' ': () => setSlideshow(!PV.timer), Delete: deletePhoto };
     if (!map[k] || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
     map[k]();
   }, true);
 
-  // ============================================================ Live TV (IPTV)
-  // Everything lives in the user's drive under /.player/ (hidden from Files):
-  //   tv.json            channels added one by one, imported playlists, favourites, picture index
-  //   <playlistId>.json  the channels of an imported playlist
-  //   thumbs/<key>.jpg   a picture grabbed from each channel's stream
+  /*
+  |--------------------------------------------------------------------------
+  | Live TV (IPTV)
+  |--------------------------------------------------------------------------
+  |
+  | Everything lives in the user's drive under /.player/ (hidden from Files):
+  |
+  |   tv.json            channels added one by one, imported playlists, favourites, picture index
+  |   <playlistId>.json  the channels of an imported playlist
+  |   thumbs/<key>.jpg   a picture grabbed from each channel's stream
+  |
+  */
   const TV_DIR = '/.player';
   const tv = { lists: [], mine: [], favorites: [], thumbs: {}, radio: {}, proxyAlways: false, source: 'all', group: '', query: '' };
-  const tvChannels = {}; // playlist id -> channels
+  /** Playlist id -> channels. */
+  const tvChannels = {};
   let tvLoaded = false;
 
   const hashKey = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length.toString(36); };
   const thumbPath = (url) => TV_DIR + '/thumbs/' + hashKey(url) + '.jpg';
 
+  /** Also reads the older format, where every source was a "playlist". */
   async function loadTv() {
     if (tvLoaded) return;
     tvLoaded = true;
@@ -1031,7 +1133,6 @@ LiteOS.ready((OS) => {
     tv.thumbs = d.thumbs && typeof d.thumbs === 'object' ? d.thumbs : {};
     tv.radio = d.radio && typeof d.radio === 'object' ? d.radio : {};
     tv.proxyAlways = !!d.proxyAlways;
-    // older format: every source was a "playlist"
     if (Array.isArray(d.playlists)) d.playlists.forEach((p) => tv.lists.push(Object.assign({ removed: [], names: {} }, p)));
     await Promise.all(tv.lists.map(async (p) => {
       try { tvChannels[p.id] = JSON.parse((await OS.fs.read(TV_DIR + '/' + p.id + '.json', { track: false })).content || '[]'); }
@@ -1116,7 +1217,12 @@ LiteOS.ready((OS) => {
   }
   function tvBusy(text) { const up = $('#uploading'); up.querySelector('span').textContent = text; up.hidden = !text; }
 
-  // ------------------------------------------------------------ adding channels and playlists
+  /*
+  |--------------------------------------------------------------------------
+  | Adding channels and playlists
+  |--------------------------------------------------------------------------
+  */
+  /** An address that isn't a playlist is added as a single stream. */
   async function newChannelFromUrl() {
     const raw = await OS.dialog.prompt({ title: 'New channel', label: 'Stream or playlist address', value: 'https://', okLabel: 'Next' });
     if (raw == null) return;
@@ -1137,7 +1243,6 @@ LiteOS.ready((OS) => {
       return;
     }
     if (list && !list.length) { OS.notify('No channels were found in that playlist.', { type: 'error', title: 'Empty playlist' }); return; }
-    // a single stream
     if (tv.mine.some((c) => c.url === url)) { OS.notify('That stream is already in My channels.', { title: 'Already added' }); return; }
     const name = streamName(url);
     tv.mine.push({ name, url, logo: '', group: '' });
@@ -1205,7 +1310,11 @@ LiteOS.ready((OS) => {
     finally { tvBusy(''); }
   }
 
-  // ------------------------------------------------------------ the channel list
+  /*
+  |--------------------------------------------------------------------------
+  | The channel list
+  |--------------------------------------------------------------------------
+  */
   function channelsOf(id) {
     if (id === 'mine') return tv.mine.map((c) => Object.assign({ src: 'mine' }, c));
     const p = tv.lists.find((x) => x.id === id);
@@ -1234,12 +1343,17 @@ LiteOS.ready((OS) => {
   let tvShown = TV_PAGE;
   let tvVisible = [];
 
+  /**
+   * renderTv
+   *
+   * Which channels to show is a plain dropdown, only when there is more than one choice. The search is shown but
+   * disabled until there are channels.
+   */
   async function renderTv() {
     await loadTv();
     const sources = (tv.mine.length ? 1 : 0) + tv.lists.length;
     const valid = ['all', 'fav', 'mine'].includes(tv.source) ? (tv.source !== 'mine' || tv.mine.length) : tv.lists.some((p) => p.id === tv.source);
     if (!valid || (tv.source === 'all' && sources === 1)) tv.source = tv.mine.length ? (sources > 1 ? 'all' : 'mine') : (tv.lists[0] ? (sources > 1 ? 'all' : tv.lists[0].id) : 'all');
-    // which channels to show: a plain dropdown, only when there is more than one choice
     const opts = [];
     if (sources > 1) opts.push(['all', 'All channels']);
     if (tv.mine.length) opts.push(['mine', 'My channels']);
@@ -1254,7 +1368,7 @@ LiteOS.ready((OS) => {
     sel.innerHTML = '<option value="">All groups</option>' + groups.map((g) => '<option' + (g === tv.group ? ' selected' : '') + '>' + esc(g) + '</option>').join('');
     sel.hidden = groups.length < 2;
     $('#tvSearch').hidden = false;
-    $('#tvSearch').disabled = !sources; // shown but disabled until there are channels
+    $('#tvSearch').disabled = !sources;
     $('#tvRefresh').disabled = !tv.lists.length;
     renderChannels();
   }
@@ -1381,9 +1495,15 @@ LiteOS.ready((OS) => {
     ps.forEach(refreshList);
   });
 
-  // ------------------------------------------------------------ channel pictures
-  // A frame is grabbed from each channel's stream (lowest quality, one segment), scaled to
-  // 320×200 and kept in the drive. Only channels that scroll into view are fetched, one at a time.
+  /*
+  |--------------------------------------------------------------------------
+  | Channel pictures
+  |--------------------------------------------------------------------------
+  |
+  | A frame is grabbed from each channel's stream (lowest quality, one segment), scaled to 320×200 and kept in the
+  | drive. Only channels that scroll into view are fetched, one at a time.
+  |
+  */
   const thumbTried = new Set();
   const thumbQueue = [];
   let thumbBusy = false;
@@ -1408,11 +1528,12 @@ LiteOS.ready((OS) => {
     if (front) thumbQueue.unshift(c); else thumbQueue.push(c);
     pumpThumbs();
   }
+  /** While Live TV isn't shown, it waits until it is shown again. */
   async function pumpThumbs() {
     if (thumbBusy) return;
     const c = thumbQueue.shift();
     if (!c) return;
-    if (st.view !== 'tv') { thumbQueue.unshift(c); return; } // wait until Live TV is shown again
+    if (st.view !== 'tv') { thumbQueue.unshift(c); return; }
     thumbBusy = true;
     try { await grabFrame(c); } catch (e) { /* no picture for this one */ }
     thumbBusy = false;
@@ -1459,7 +1580,10 @@ LiteOS.ready((OS) => {
       tryLoad(tv.proxyAlways || (location.protocol === 'https:' && /^http:/i.test(c.url)));
     });
   }
-  /** Draw `video` into a 320×200 picture and keep it for channel `url`. */
+  /**
+   * Draw `video` into a 320×200 picture and keep it for channel `url`; false when it can't (e.g. a picture the browser
+   * won't let us read).
+   */
   async function saveShot(url, video) {
     try {
       const cv = document.createElement('canvas');
@@ -1476,7 +1600,7 @@ LiteOS.ready((OS) => {
       saveTv();
       markTile(url, 'shot');
       return true;
-    } catch (e) { return false; } // e.g. a picture the browser won't let us read
+    } catch (e) { return false; }
   }
   function markTile(url, what) {
     $$('#tvList .pl-ch').forEach((el) => {
@@ -1489,7 +1613,7 @@ LiteOS.ready((OS) => {
       el.classList.add('has-shot');
     });
   }
-  // refresh a channel's picture while it is being watched
+  /** Refresh a channel's picture while it is being watched. */
   let liveShotTimer = 0;
   v.addEventListener('playing', () => {
     clearTimeout(liveShotTimer);
@@ -1502,7 +1626,11 @@ LiteOS.ready((OS) => {
     }, 5000);
   });
 
-  // ------------------------------------------------------------ playing a live stream
+  /*
+  |--------------------------------------------------------------------------
+  | Playing a live stream
+  |--------------------------------------------------------------------------
+  */
   let hls = null;
   let hlsLib = null;
   function loadHlsLib() {
@@ -1519,6 +1647,11 @@ LiteOS.ready((OS) => {
   function destroyHls() { if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; } }
   const DIRECT_EXT = /\.(mp4|m4v|webm|ogv|mp3|aac|m4a|ogg|oga|opus|wav|flac)(\?|$)/i;
 
+  /**
+   * playLive
+   *
+   * A stream that turns out not to be HLS after all is left to the browser to try itself (e.g. an internet radio).
+   */
   async function playLive(it) {
     const token = (it._token = Date.now() + Math.random());
     const mustRelay = tv.proxyAlways || (location.protocol === 'https:' && /^http:/i.test(it.path));
@@ -1553,7 +1686,6 @@ LiteOS.ready((OS) => {
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR && manifestOk) { hls.recoverMediaError(); return; }
           if (!manifestOk && d.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) {
-            // not HLS after all: let the browser try the stream itself (e.g. an internet radio)
             destroyHls();
             v.onerror = () => { v.onerror = null; retry('This channel uses a format browsers can’t play (for example raw MPEG-TS). Ask the provider for an HLS (.m3u8) link.'); };
             v.src = src; v.play().catch(() => {});
@@ -1571,7 +1703,7 @@ LiteOS.ready((OS) => {
     };
     attempt(mustRelay);
   }
-  // audio-only channels (radio) get the song view
+  /** Audio-only channels (radio) get the song view. */
   v.addEventListener('loadedmetadata', () => {
     const it = cur();
     if (!it || it.kind !== 'live') return;
@@ -1586,7 +1718,12 @@ LiteOS.ready((OS) => {
   });
   v.addEventListener('playing', () => { if (cur() && cur().kind === 'live') $('#error').hidden = true; });
 
-  // ------------------------------------------------------------ keyboard
+  /*
+  |--------------------------------------------------------------------------
+  | Keyboard
+  |--------------------------------------------------------------------------
+  */
+  /** Space and Enter on a button are left to it, to let buttons work. */
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input[type=text], input[type=search], textarea')) return;
     const k = e.key;
@@ -1601,13 +1738,17 @@ LiteOS.ready((OS) => {
       Escape: () => { if (!document.fullscreenElement && st.view === 'now') showView(st.lastLib || 'home'); },
       '[': () => setRate(Math.max(0.25, +(st.rate - 0.25).toFixed(2))), ']': () => setRate(Math.min(2, +(st.rate + 0.25).toFixed(2))),
     };
-    if (e.target.closest('button') && (k === ' ' || k === 'Enter')) return; // let buttons work
+    if (e.target.closest('button') && (k === ' ' || k === 'Enter')) return;
     const fn = keyMap[k] || keyMap[k.toLowerCase()];
     if (fn) { e.preventDefault(); fn(); wake(); return; }
     if (/^[0-9]$/.test(k) && cur() && v.duration) { v.currentTime = v.duration * (+k / 10); wake(); }
   });
 
-  // ------------------------------------------------------------ drag & drop: from Files, or upload from the computer
+  /*
+  |--------------------------------------------------------------------------
+  | Drag & drop: from Files, or upload from the computer
+  |--------------------------------------------------------------------------
+  */
   const DND = 'application/x-liteos-paths';
   document.addEventListener('dragover', (e) => {
     const types = Array.from(e.dataTransfer.types || []);
@@ -1662,7 +1803,11 @@ LiteOS.ready((OS) => {
     } else addToQueue(paths, true);
   }
 
-  // ------------------------------------------------------------ menus in the top bar
+  /*
+  |--------------------------------------------------------------------------
+  | Menus in the top bar
+  |--------------------------------------------------------------------------
+  */
   OS.win.setMenus([
     { label: 'File', items: [
       { label: 'Open file…', icon: 'open', key: 'Ctrl+O', action: openDialog },
@@ -1682,7 +1827,11 @@ LiteOS.ready((OS) => {
     ] },
   ]);
 
-  // ------------------------------------------------------------ start
+  /*
+  |--------------------------------------------------------------------------
+  | Start
+  |--------------------------------------------------------------------------
+  */
   drawViz();
   updateButtons();
   updateTime();

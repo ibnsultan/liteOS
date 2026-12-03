@@ -1227,6 +1227,7 @@
     const path = btn.dataset.file;
     showMenu([
       { label: 'Open', icon: 'forward', action: () => openDeskIcon(btn) },
+      ...(btn.dataset.type !== 'dir' && window.LOS_editsPicture(path) ? [{ label: 'Edit', icon: 'pen', action: () => openApp('photos', { path }) }] : []),
       ...(window.LOS_opensWithCode(path, btn.dataset.type === 'dir') ? [{ label: 'Open with Code', icon: 'code', action: () => openApp('code', btn.dataset.type === 'dir' ? { folder: path } : { path }) }] : []),
       ...(btn.dataset.type === 'dir' && window.LOS_app('terminal') ? [{ label: 'Open in Terminal', icon: 'terminal', action: () => openApp('terminal', { path }) }] : []),
       { label: 'Show in Files', icon: 'folder', action: () => openApp('files', { path: '/Desktop', select: path }) },

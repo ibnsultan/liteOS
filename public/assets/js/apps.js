@@ -1,30 +1,41 @@
-/* LiteOS registry: shared by the shell and the apps.
- *
- * Everything here comes from window.LOS_CONFIG, which the server prints into every page before this script
- * (resources/views/partials/config.blade.php, App\Support\ClientConfig): the apps (from their manifest.json files),
- * file-type groups, wallpapers and accent colours. The globals below are the ones the shell and apps have always used.
- */
+/*
+|--------------------------------------------------------------------------
+| LiteOS registry: shared by the shell and the apps
+|--------------------------------------------------------------------------
+|
+| Everything here comes from window.LOS_CONFIG, which the server prints into every page before this script
+| (resources/views/partials/config.blade.php, App\Support\ClientConfig): the apps (from their manifest.json files),
+| file-type groups, wallpapers and accent colours. The globals below are the ones the shell and apps have always used.
+|
+*/
 (function () {
   const CFG = window.LOS_CONFIG;
   if (!CFG) throw new Error('LiteOS: LOS_CONFIG is missing; load this page through LiteOS.');
 
-  // URL of the LiteOS root (ends with "/"), the same in the desktop and inside app windows.
+  /** URL of the LiteOS root (ends with "/"), the same in the desktop and inside app windows. */
   const BASE = CFG.base;
   window.LOS_BASE = BASE;
 
-  // ------------------------------------------------------------------ each account's browser storage
-  // localStorage belongs to the browser, not to an account, so on a shared device (a guest after a user, one user
-  // after another) every app would see what the last account kept there: recent files, query history, a personal
-  // dictionary, alarms. Here every page signed in as an account gets a localStorage that keeps that account's keys
-  // apart ("los@<username>:<key>"), with the same API (getItem, setItem, removeItem, key, length, clear, and
-  // storage[key]); clear() empties only that account's. Keys kept before accounts were kept apart belong to nobody:
-  // the first account that isn't the guest to sign in takes them over, and the guest never sees them. The sign-in
-  // screen's own (los_auth_*, auth.js) belong to the device and stay where they are. This keeps the
-  // apps' data apart; it can't stop someone with the browser's developer tools on the device itself.
+  /*
+  |--------------------------------------------------------------------------
+  | Each account's browser storage
+  |--------------------------------------------------------------------------
+  |
+  | localStorage belongs to the browser, not to an account, so on a shared device (a guest after a user, one user
+  | after another) every app would see what the last account kept there: recent files, query history, a personal
+  | dictionary, alarms. Here every page signed in as an account gets a localStorage that keeps that account's keys
+  | apart ("los@<username>:<key>"), with the same API (getItem, setItem, removeItem, key, length, clear, and
+  | storage[key]); clear() empties only that account's. Keys kept before accounts were kept apart belong to nobody:
+  | the first account that isn't the guest to sign in takes them over, and the guest never sees them. The sign-in
+  | screen's own (los_auth_*, auth.js) belong to the device and stay where they are. This keeps the
+  | apps' data apart; it can't stop someone with the browser's developer tools on the device itself.
+  |
+  */
+  /** When storage is blocked, there is nothing to keep apart. */
   (function scopeStorage() {
     if (!CFG.account) return;
     let real;
-    try { real = window.localStorage; if (!real) return; } catch (e) { return; } // storage blocked: nothing to keep apart
+    try { real = window.localStorage; if (!real) return; } catch (e) { return; }
     const NS = 'los@';
     const prefix = NS + CFG.account + ':';
     const own = () => { const out = []; for (let i = 0; i < real.length; i++) { const k = real.key(i); if (k && k.startsWith(prefix)) out.push(k.slice(prefix.length)); } return out; };
@@ -57,14 +68,16 @@
   window.LOS_KINDS = CFG.kinds;
   const { image: IMG, video: VID, audio: AUD } = CFG.kinds;
 
-  /*
+  /**
    * id, name, icon (glyph), c (colours, top → bottom), img (icon URL), entry (the app's page),
    * exts: file extensions it opens (first match is the default app), size: default window size,
    * chrome: 'standard' | 'custom', single: only one window at a time, system: part of the OS.
    */
   window.LOS_APPS = CFG.apps;
-  // an app LiteOS ships has its icon in the system icon set (role app.<id>), so img follows the theme; any other app
-  // keeps the icon from its own package
+  /**
+   * An app LiteOS ships has its icon in the system icon set (role app.<id>), so img follows the theme; any other app
+   * keeps the icon from its own package.
+   */
   window.LOS_APPS.forEach((app) => {
     const own = app.img;
     Object.defineProperty(app, 'img', { enumerable: true, configurable: true, get: () => (app.role && window.LOS_hasSysIcon(app.role) ? window.LOS_sysIcon(app.role) : own) });
@@ -82,12 +95,14 @@
   };
 
   /**
+   * For the Guest account the drive, the Trash and the desktop settings are kept in this browser: those actions go to
+   * os/guestfs/..., which the guest drive's service worker answers (public/guest-sw.js), never the server.
+   */
+  const GUEST_AREAS = { fs: true, trash: true, settings: true };
+  /**
    * URL of an API action: 'auth.login' → /auth/login, everything else 'a.b' → /os/a/b.
    * Reads are GET (parameters in the query string), changes are POST.
    */
-  // For the Guest account the drive, the Trash and the desktop settings are kept in this browser: those actions go to
-  // os/guestfs/..., which the guest drive's service worker answers (public/guest-sw.js), never the server.
-  const GUEST_AREAS = { fs: true, trash: true, settings: true };
   window.LOS_endpoint = function (action) {
     const [area, verb] = String(action).split('.');
     if (area === 'auth') return BASE + 'auth/' + verb;
@@ -99,6 +114,13 @@
     const ext = String(name).split('.').pop().toLowerCase();
     if (!String(name).includes('.')) return null;
     return window.LOS_APPS.find((a) => a.exts.includes(ext)) || null;
+  };
+
+  /** Whether a file gets an "Edit" item (opening it in Photos): a picture Photos opens, when it's installed. */
+  window.LOS_editsPicture = function (name) {
+    const pe = window.LOS_app('photos');
+    const n = String(name);
+    return !!pe && n.includes('.') && pe.exts.includes(n.split('.').pop().toLowerCase());
   };
 
   /**
@@ -117,9 +139,9 @@
     return textual.includes(ext) && !(def && def.id === 'code');
   };
 
-  /** A file entry's icon from the system icon set: a folder, or the file type by extension. */
-  // the drive's own top-level folders have their own pictures, as in Explorer
+  /** The drive's own top-level folders have their own pictures, as in Explorer. */
   const SPECIAL_DIRS = { '/Desktop': 'place.desktop', '/Documents': 'place.documents', '/Downloads': 'place.downloads', '/Pictures': 'place.pictures', '/Music': 'place.music', '/Videos': 'place.videos' };
+  /** A file entry's icon from the system icon set: a folder, or the file type by extension. */
   window.LOS_fileRole = (entry) => (entry.type === 'dir' ? (SPECIAL_DIRS[entry.path] || 'place.folder') : window.LOS_fileIcon(entry.name));
   /** A file entry's icon as an <img class="tile filetile">, size × size. */
   window.LOS_fileTile = function (entry, size, cls) {
@@ -140,9 +162,9 @@
     return { icon: 'file', c: ['#A3ACBA', '#6B717C'] };
   };
 
-  // { id, name, css } for each built-in wallpaper (config/liteos.php)
+  /** { id, name, css } for each built-in wallpaper (config/liteos.php). */
   window.LOS_WALLPAPERS = CFG.wallpapers;
 
-  // [name, hex] accent colours for Settings and first-run setup
+  /** [name, hex] accent colours for Settings and first-run setup. */
   window.LOS_ACCENTS = CFG.accents;
 })();

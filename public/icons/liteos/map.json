@@ -39,6 +39,7 @@
     "app.charmap": "apps/accessories-character-map",
     "app.terminal": "apps/utilities-terminal",
     "app.recorder": "apps/org.gnome.SoundRecorder",
+    "app.photos": "apps/liteos-photos",
     "app.generic": "apps/applications-system",
 
     "shell.launcher": "apps/view-app-grid",

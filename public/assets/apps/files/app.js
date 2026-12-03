@@ -942,6 +942,9 @@ LiteOS.ready((OS) => {
     const isImg = e.type === 'file' && window.LOS_KINDS.image.includes(e.ext);
     const items = [{ label: 'Open', icon: 'forward', key: 'Enter', action: () => selEntries().forEach(openEntry) }];
     if (e.type === 'file' && !multi) items.push({ label: 'Open with…', icon: 'apps', action: () => openWithMenu(e, at) });
+    if (e.type === 'file' && !multi && window.LOS_editsPicture(e.name)) items.push({ label: 'Edit', icon: 'pen', action: () => OS.open('photos', { path: e.path }) });
+    const pics = selEntries().filter((x) => x.type === 'file' && window.LOS_editsPicture(x.name));
+    if (pics.length && pics.length === selEntries().length) items.push({ label: pics.length > 1 ? 'Resize pictures…' : 'Resize picture…', icon: 'image', action: () => OS.open('photos', { resize: pics.map((x) => x.path).join(String.fromCharCode(10)) }) });
     if (e.pin) { folderMenu(e.path, at); return; }
     if (e.type === 'dir' && !multi) items.push({ label: 'Open in new window', icon: 'plus', action: () => OS.open('files', { path: e.path }) }, ...termItem(e.path), pinItem(e.path));
     if (!multi && window.LOS_opensWithCode(e.name, e.type === 'dir')) items.push({ label: 'Open with Code', icon: 'code', action: () => OS.open('code', e.type === 'dir' ? { folder: e.path } : { path: e.path }) });

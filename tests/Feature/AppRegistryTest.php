@@ -35,7 +35,7 @@ class AppRegistryTest extends TestCase
         $registry = app(AppRegistry::class);
 
         $this->assertSame(
-            ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'settings'],
+            ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'photos', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'settings'],
             $registry->ids(),
         );
     }

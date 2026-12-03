@@ -104,6 +104,7 @@
       <button class="pl-vbtn" id="vZoomIn" title="Zoom in (+)" aria-label="Zoom in"><span data-i="zoomIn"></span></button>
       <button class="pl-vbtn" id="vFit" title="Fit (0)" aria-label="Fit"><span data-i="expand"></span></button>
       <button class="pl-vbtn" id="vRotate" title="Rotate (R)" aria-label="Rotate"><span data-i="rotate"></span></button>
+      <button class="pl-vbtn" id="vEdit" title="Edit in Photos (E)" aria-label="Edit in Photos"><span data-i="pen"></span></button>
       <span class="pl-vsep"></span>
       <button class="pl-vbtn" id="vShow" title="Show in Files" aria-label="Show in Files"><span data-i="folder"></span></button>
       <button class="pl-vbtn" id="vDelete" title="Move to Trash (Delete)" aria-label="Move to Trash"><span data-i="trash"></span></button>

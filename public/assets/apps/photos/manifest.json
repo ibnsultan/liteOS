@@ -1,0 +1,41 @@
+{
+  "id": "photos",
+  "name": "Photos",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Crop, adjust, mark up and retouch photos, then save them or a copy; resize several at once.",
+  "author": "LiteOS",
+  "category": "Media",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "image",
+  "colors": [
+    "#26A69A",
+    "#00897B"
+  ],
+  "opens": [
+    "jpg",
+    "jpeg",
+    "png",
+    "webp",
+    "gif",
+    "bmp",
+    "avif"
+  ],
+  "window": {
+    "size": [
+      1040,
+      700
+    ],
+    "minSize": [
+      560,
+      420
+    ],
+    "chrome": "standard",
+    "single": false,
+    "reportsReady": true
+  },
+  "permissions": [
+    "files.pick"
+  ]
+}
