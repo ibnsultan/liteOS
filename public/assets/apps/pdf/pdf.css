@@ -104,6 +104,49 @@ body.pv-presenting .pv-pageinfo { display: none; }
 .textLayer { -webkit-user-select: text; user-select: text; }
 .textLayer .highlight { --highlight-bg-color: rgba(255, 214, 64, 0.5); --highlight-selected-bg-color: rgba(255, 140, 0, 0.6); }
 
+/* reading colours: a tint over each page's canvas with holes where its pictures are (tintPage) */
+.pv-tint { position: absolute; inset: 0; pointer-events: none; }
+.pv-tint > i { position: absolute; }
+.pv-viewer[data-reading="dark"] .pv-tint > i { -webkit-backdrop-filter: invert(0.88) hue-rotate(180deg); backdrop-filter: invert(0.88) hue-rotate(180deg); }
+.pv-viewer[data-reading="contrast"] .pv-tint > i { -webkit-backdrop-filter: invert(1) hue-rotate(180deg); backdrop-filter: invert(1) hue-rotate(180deg); }
+.pv-viewer[data-reading="sepia"] .pv-tint > i { background: #F4ECD8; mix-blend-mode: multiply; }
+.pv-viewer:is([data-reading="dark"], [data-reading="contrast"]) .page { background-color: #1E1E1E; }
+/* the grey around the pages a little darker under dark pages */
+.pv-stage:has(.pv-viewer[data-reading="dark"]) { background: #2B2E33; }
+:root[data-theme="dark"] .pv-stage:has(.pv-viewer[data-reading="dark"]) { background: #17181B; }
+
+/* read aloud: the sentence and the word being said, and the bar at the bottom of the pages */
+::highlight(pv-read-sentence) { background-color: rgba(47, 111, 214, 0.18); }
+::highlight(pv-read-word) { background-color: rgba(47, 111, 214, 0.45); }
+.pv-viewer[data-reading="dark"] ::highlight(pv-read-word) { background-color: rgba(120, 170, 255, 0.5); }
+.pv-read {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 4px;
+  padding: 6px 8px; background: var(--flyout); border: 1px solid var(--flyout-line); border-radius: var(--radius-l); box-shadow: var(--flyout-shadow);
+  max-width: calc(100% - 32px);
+}
+.pv-read[hidden] { display: none; }
+.pv-read-ico { display: inline-flex; color: var(--accent-ink); padding: 0 4px; }
+.pv-read .icon-btn { width: 32px; height: 30px; border-radius: var(--radius); }
+.pv-read .combo { height: 30px; min-width: 0; max-width: 200px; }
+.pv-read-rate { width: 64px; }
+.pv-read-page { font-size: 12px; color: var(--muted); padding: 0 8px; white-space: nowrap; }
+@media (max-width: 560px) { .pv-read-page, .pv-read-ico { display: none; } .pv-read .pv-read-voice { max-width: 110px; } }
+
+/* the notice over the pages (damaged, scanned), and a scanned page's own note */
+.pv-notice {
+  position: absolute; top: 10px; left: 16px; z-index: 6; display: flex; align-items: center; gap: 8px; max-width: min(640px, calc(100% - 32px));
+  padding: 6px 6px 6px 12px; background: var(--flyout); border: 1px solid var(--flyout-line); border-radius: var(--radius-l); box-shadow: var(--flyout-shadow);
+  font-size: 13px; line-height: 1.4; color: var(--text);
+}
+.pv-notice[hidden] { display: none; }
+.pv-notice-ico { display: inline-flex; color: var(--accent-ink); flex-shrink: 0; }
+.pv-notice .icon-btn { width: 28px; height: 28px; border-radius: var(--radius); flex-shrink: 0; }
+body.pv-presenting .pv-notice { display: none; }
+.pv-pagenote {
+  position: absolute; top: 8px; left: 8px; z-index: 3; padding: 3px 8px; border-radius: var(--radius); pointer-events: none;
+  background: rgba(22, 23, 26, 0.72); color: #fff; font-size: 11px;
+}
+
 .pv-pageinfo {
   position: absolute; right: 16px; bottom: 16px; padding: 6px 10px; border-radius: var(--radius); background: rgba(22, 23, 26, 0.78);
   color: #fff; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none;
@@ -197,8 +240,26 @@ body.pv-organizing .pv-dropveil { display: none; }
 .pv-sw-sizes { align-self: flex-start; }
 
 /* the Notes tab */
-.pv-note { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border: none; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; cursor: pointer; width: 100%; }
-.pv-note:hover { background: var(--hover); }
+/* the Notes tab: bookmarks, then marks with their notes; quiet rows, the actions on the row's line */
+.pv-notes-top { padding: 4px 2px 6px; }
+.pv-notes-top .btn { width: 100%; justify-content: center; gap: 6px; }
+.pv-notes-head { padding: 10px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.pv-mark { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius); }
+.pv-mark:hover, .pv-mark.editing { background: var(--hover); }
+.pv-mark.editing { flex-direction: column; align-items: stretch; padding-bottom: 6px; }
+.pv-mark-go { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 8px; border: none; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.pv-mark-go:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pv-mark-ico { display: inline-flex; color: var(--accent-ink); margin-top: 1px; flex-shrink: 0; }
+.pv-mark-note { font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+.pv-mark-acts { display: flex; gap: 0; padding: 4px 4px 0 0; visibility: hidden; flex-shrink: 0; }
+.pv-mark:hover .pv-mark-acts, .pv-mark:focus-within .pv-mark-acts { visibility: visible; }
+.pv-mark-acts .icon-btn { width: 28px; height: 28px; border-radius: var(--radius); }
+.pv-mark-acts .icon-btn.danger:hover { color: var(--danger-ink); background: var(--danger-soft); }
+.pv-note-edit { margin: 0 8px; width: auto; min-height: 52px; resize: vertical; font: inherit; font-size: 13px; padding: 6px 8px; background: var(--field); border-color: var(--field-line); }
+.pv-note-edit:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* the Note button added to pdf.js's floating bar on a mark */
+.editToolbar .buttons .pv-tb-note { width: var(--editor-toolbar-height, 28px); height: var(--editor-toolbar-height, 28px); padding: 0; border: none; background: transparent; color: var(--editor-toolbar-fg-color, currentColor); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 2px; }
+.editToolbar .buttons .pv-tb-note:hover { background: var(--editor-toolbar-hover-bg-color, rgba(0, 0, 0, 0.06)); }
 .pv-note-dot { width: 10px; height: 10px; border-radius: 2px; margin-top: 4px; flex-shrink: 0; border: 1px solid rgba(0, 0, 0, 0.15); }
 
 /* the signature dialog */
@@ -338,6 +399,11 @@ body.pv-dropping .pv-dropzone { border-color: var(--accent); background: var(--a
 .pv-card-x { position: absolute; top: 14px; right: 14px; width: 28px; height: 28px; border-radius: var(--radius); background: var(--flyout); box-shadow: var(--shadow-1); visibility: hidden; }
 .pv-card:hover .pv-card-x, .pv-card-x:focus-visible { visibility: visible; }
 .pv-drop { gap: 8px; }
+
+/* pdf.js's floating bar on a mark (colour, delete): it sits in the page's editing layer, whose font size grows with
+   the zoom (132px at 100%), and its icons are inline blocks on that line, so they fell far below their buttons */
+.editToolbar { font-size: 13px; line-height: normal; }
+.editToolbar .buttons .basic::before { display: block; }
 
 /* pdf.js's alt-text button needs Mozilla's full viewer: not offered here */
 .editToolbar .altText, .editToolbar .divider:has(+ .altText) { display: none !important; }
@@ -486,3 +552,19 @@ body { --pv-navw: 220px; transition: --pv-navw .22s cubic-bezier(.2, 0, 0, 1); }
 @media (prefers-reduced-motion: reduce) {
   body, .pv-title, .pv-title-name, .pv-nav-row span, .pv-nav-head { transition: none; }
 }
+
+/* High contrast (Settings › Accessibility): solid colours instead of Mica, the pages outlined on black or white, what is
+   on in the accent with black or white on it. The pages themselves follow it unless Dark or Sepia is chosen. */
+:root[data-contrast="dark"] { --hc-on-accent: #000; }
+:root[data-contrast="light"] { --hc-on-accent: #fff; }
+:root[data-contrast]:not([data-contrast="off"]) :is(body, .pv-title, .pv-toolbar, .pv-home-nav, .pv-side, .pv-org-bar, .pv-org-status, .pv-start, .pv-home-main, .pv-org, .pv-stage) { background: var(--bg) !important; }
+:root[data-contrast]:not([data-contrast="off"]) .pdfViewer .page { outline: 1px solid var(--line); box-shadow: none !important; }
+:root[data-contrast]:not([data-contrast="off"]) :is(.pv-tool.on, .pv-find-opt[aria-pressed="true"], .seg [aria-selected="true"]) { background: var(--accent) !important; color: var(--hc-on-accent) !important; }
+:root[data-contrast]:not([data-contrast="off"]) .pv-tool.on .ico { color: var(--hc-on-accent) !important; }
+:root[data-contrast]:not([data-contrast="off"]) :is(.pv-hub-tool, .pv-card-open, .pv-find, .pv-read, .pv-loading, .pv-notice) { background: var(--surface) !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
+:root[data-contrast]:not([data-contrast="off"]) :is(.pv-tb, .pv-tool):hover:not(:disabled) { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-contrast="dark"] ::highlight(pv-read-sentence) { background-color: rgba(255, 230, 0, 0.2); }
+:root[data-contrast="dark"] ::highlight(pv-read-word) { background-color: rgba(255, 230, 0, 0.6); }
+:root[data-contrast="light"] ::highlight(pv-read-sentence) { background-color: rgba(0, 0, 200, 0.12); }
+:root[data-contrast="light"] ::highlight(pv-read-word) { background-color: rgba(0, 0, 200, 0.4); }
+:root[data-contrast]:not([data-contrast="off"]) :is(.combo, .pv-pageno .input, .pv-find .search .input) { background: var(--surface) !important; color: var(--text) !important; border: 1px solid var(--line) !important; }

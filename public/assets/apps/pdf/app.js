@@ -1,15 +1,23 @@
 /*
- * LiteOS PDF Viewer: reading PDFs with pdf.js (Mozilla, Apache-2.0), vendored in public/assets/vendor/pdfjs-<version>/
- * by `npm run vendor` and loaded with import() the first time a PDF opens.
- *
- * A PDF on the drive is read by its raw URL, which the server answers in byte ranges, so pdf.js fetches only what the
- * pages on screen need. pdf.js's own viewer component (PDFViewer) draws the pages near the screen with their text
- * layer, finds text and follows links; this file is the window around it: the toolbar, the side pane (thumbnails and
- * outline), the find bar, zoom, printing, the start screen with the recent list, and the password dialog.
- *
- * JavaScript inside PDFs never runs (no scripting manager); links to the web ask first and open in Browser.
- * What it keeps (the recent list, each file's last page and zoom) is in /.apps/pdf/state.json.
- */
+|--------------------------------------------------------------------------
+| LiteOS PDF Viewer
+|--------------------------------------------------------------------------
+|
+| Reading PDFs with pdf.js (Mozilla, Apache-2.0), vendored in public/assets/vendor/pdfjs-<version>/ by
+| `npm run vendor` and loaded with import() the first time a PDF opens.
+|
+| A PDF on the drive is read by its raw URL, which the server answers in byte ranges, so pdf.js fetches only what the
+| pages on screen need. pdf.js's own viewer component (PDFViewer) draws the pages near the screen with their text
+| layer, finds text and follows links; this file is the window around it: the toolbar, the side pane (thumbnails and
+| outline), the find bar, zoom, printing, the start screen with the recent list, and the password dialog.
+|
+| JavaScript inside PDFs never runs (no scripting manager); links to the web ask first and open in Browser.
+| Reading colours (Original, Dark, Sepia) and read aloud (the browser's own voices, each word marked as it is said)
+| are below the presentation code. A PDF pdf.js refuses (cut short, its table of objects gone) is rebuilt from the
+| objects that are whole (repairPdf); damaged and scanned PDFs say so in a note over the pages.
+| What it keeps (the recent list, each file's last page and zoom) is in /.apps/pdf/state.json.
+|
+*/
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -17,15 +25,20 @@ LiteOS.ready((OS) => {
   const esc = U.escape;
   const $ = (s, el) => (el || document).querySelector(s);
   const PDFJS = window.LOS_BASE + 'assets/vendor/pdfjs-6.5.438/';
-  // where links to other files on the drive point (an address that is never fetched: clicks on it are caught)
+  /** Where links to other files on the drive point (an address that is never fetched: clicks on it are caught). */
   const DRIVE_BASE = location.origin + '/__drive__';
   const STATE_DIR = '/.apps/pdf';
   const STATE_FILE = STATE_DIR + '/state.json';
   const MAX_RECENT = 30;
+  const RATES = [0.75, 1, 1.25, 1.5, 2];
   const ZOOMS = [0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
   if (OS.inShell) document.documentElement.classList.add('in-shell');
 
-  // ------------------------------------------------------------------ glyphs (in-app toolbar icons, LiteOS's line style)
+  /*
+  |--------------------------------------------------------------------------
+  | Glyphs (in-app toolbar icons, LiteOS's line style)
+  |--------------------------------------------------------------------------
+  */
   const P = window.LOS_ICON_PATHS || {};
   Object.assign(P, {
     'pv-side': 'M4 4h16v16H4z M9 4v16',
@@ -80,6 +93,12 @@ LiteOS.ready((OS) => {
     'pv-present': 'M3 4h18v12H3z M8 20h8 M12 16v4 M10 8.5v4l3.5-2z',
     'pv-clip': 'M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7.1',
     'pv-eye': 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    'pv-bookmark': 'M7 3.5h10v17l-5-3.5-5 3.5z',
+    'pv-notepen': 'M4 5h16v11H9l-5 4z M8 9h8 M8 12.5h5',
+    'pv-read': 'M4 9.5h4L13 5v14l-5-4.5H4z M16.5 9a4 4 0 0 1 0 6 M19 6.5a7.5 7.5 0 0 1 0 11',
+    'pv-play': 'M8 5.5v13l10.5-6.5z',
+    'pv-pause': 'M8.5 5.5v13 M15.5 5.5v13',
+    'pv-colour': 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.9-.6-1.2-.6-2 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4c0-5-4-9-9-9z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01',
     'pv-eyeoff': 'M3 3l18 18 M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4 M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6 M9.9 9.9a3 3 0 0 0 4.2 4.2',
   });
   const ico = (n, s) => OS.icon(n, s || 17);
@@ -97,7 +116,11 @@ LiteOS.ready((OS) => {
   $('[data-act="find-next"]').innerHTML = ico('pv-down', 15);
   $('[data-act="find-close"]').innerHTML = ico('pv-x', 14);
 
-  // ------------------------------------------------------------------ title bar (chrome: custom)
+  /*
+  |--------------------------------------------------------------------------
+  | Title bar (chrome: custom)
+  |--------------------------------------------------------------------------
+  */
   (function titleBar() {
     const img = OS.sysIcon ? OS.sysIcon('app.pdf') : null;
     $('#tbIcon').innerHTML = img ? '<img src="' + esc(img) + '" alt="" width="16" height="16" draggable="false">' : ico('pv-side', 16);
@@ -109,8 +132,12 @@ LiteOS.ready((OS) => {
     OS.win.setTitle(name || 'PDF Viewer');
   }
 
-  // ------------------------------------------------------------------ state on the drive
-  const store = { recent: [], files: {}, signatures: [], starred: [], home: { view: 'grid', sort: 'opened' } };
+  /*
+  |--------------------------------------------------------------------------
+  | State on the drive
+  |--------------------------------------------------------------------------
+  */
+  const store = { recent: [], files: {}, signatures: [], starred: [], home: { view: 'grid', sort: 'opened' }, reading: 'original', voice: '', rate: 1 };
   async function loadStore() {
     try {
       const r = await OS.fs.read(STATE_FILE, { track: false });
@@ -120,11 +147,14 @@ LiteOS.ready((OS) => {
       if (Array.isArray(s.signatures)) store.signatures = s.signatures;
       if (Array.isArray(s.starred)) store.starred = s.starred;
       if (s.home && typeof s.home === 'object') store.home = Object.assign(store.home, s.home);
+      if (['original', 'dark', 'sepia'].includes(s.reading)) store.reading = s.reading;
+      if (typeof s.voice === 'string') store.voice = s.voice;
+      if (RATES.includes(s.rate)) store.rate = s.rate;
     } catch (e) { /* first start */ }
   }
   let saving = Promise.resolve();
+  /** Only the files still in the recent list keep their place. */
   function saveStore() {
-    // only the files still in the recent list keep their place
     const keep = new Set(store.recent.map((r) => r.path));
     Object.keys(store.files).forEach((k) => { if (!keep.has(k)) delete store.files[k]; });
     const text = JSON.stringify(store);
@@ -138,13 +168,20 @@ LiteOS.ready((OS) => {
   }
   const saveStoreSoon = U.debounce(saveStore, 1500);
 
-  // ------------------------------------------------------------------ pdf.js
-  let lib = null; // pdfjsLib
-  let ui = null; // pdf_viewer's exports
+  /*
+  |--------------------------------------------------------------------------
+  | pdf.js
+  |--------------------------------------------------------------------------
+  */
+  /** pdfjsLib */
+  let lib = null;
+  /** pdf_viewer's exports */
+  let ui = null;
+  /** Puts pdfjsLib on globalThis: the viewer component reads it from there. */
   async function loadPdfJs() {
     if (lib) return;
     lib = await import(PDFJS + 'pdf.min.js');
-    globalThis.pdfjsLib = lib; // the viewer component reads it from there
+    globalThis.pdfjsLib = lib;
     lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
     ui = await import(PDFJS + 'pdf_viewer.js');
   }
@@ -154,11 +191,21 @@ LiteOS.ready((OS) => {
   let linkService = null;
   let findController = null;
   let viewer = null;
-  let doc = null; // PDFDocumentProxy
-  let uiManager = null; // pdf.js's annotation editor manager, for this document
-  let task = null; // the loading task
-  let current = null; // { path, name, size } or { name, data } for a file dropped from this device
+  /** PDFDocumentProxy */
+  let doc = null;
+  /** pdf.js's annotation editor manager, for this document. */
+  let uiManager = null;
+  /** The loading task. */
+  let task = null;
+  /** { path, name, size } or { name, data } for a file dropped from this device. */
+  let current = null;
 
+  /**
+   * ensureViewer
+   *
+   * Jumps by links and the outline go into the back and forward history. The layers are built once the pages are
+   * set up: the viewer's layer settings exist from there.
+   */
   async function ensureViewer() {
     await loadPdfJs();
     if (viewer) return;
@@ -175,19 +222,23 @@ LiteOS.ready((OS) => {
       textLayerMode: 1,
       annotationMode: lib.AnnotationMode.ENABLE_FORMS,
       imageResourcesPath: PDFJS + 'images/',
-      // thin clients have about 2 GB: no page canvas over 16 megapixels (the viewer draws a sharper detail of the part
-      // on screen when zoomed past that)
+      /**
+       * Thin clients have about 2 GB: no page canvas over 16 megapixels (the viewer draws a sharper detail of the part
+       * on screen when zoomed past that).
+       */
       maxCanvasPixels: 16777216,
-      // marking up: pdf.js's annotation editor (highlight, ink, free text, pictures), saved into the file
+      /** Marking up: pdf.js's annotation editor (highlight, ink, free text, pictures), saved into the file. */
       annotationEditorMode: lib.AnnotationEditorType.NONE,
       annotationEditorHighlightColors: HIGHLIGHTS.map(([n, c]) => n + '=' + c).join(','),
       enableHighlightFloatingButton: false,
+      /** Where each picture sits on a page (pdf.js records it when this is set): the reading colours leave them be. */
+      imagesRightClickMinSize: 24,
     });
+    eventBus.on('pagerendered', (e) => { const pv = viewer.getPageView(e.pageNumber - 1); labelPage(pv, e.pageNumber - 1); tintPage(pv); requestAnimationFrame(() => tintPage(pv)); setTimeout(() => tintPage(pv), 300); });
     eventBus.on('annotationeditoruimanager', (e) => { uiManager = e.uiManager; });
     eventBus.on('editingstateschanged', (e) => editStates(e.details));
     eventBus.on('annotationeditormodechanged', (e) => markTool(e.mode));
     linkService.setViewer(viewer);
-    // jumps by links and the outline go into the back and forward history
     const goDest = linkService.goToDestination.bind(linkService);
     linkService.goToDestination = (dest) => { pushHistory(); return goDest(dest); };
     const goPage = linkService.goToPage.bind(linkService);
@@ -201,32 +252,46 @@ LiteOS.ready((OS) => {
       if (saved && saved.rotation) viewer.pagesRotation = saved.rotation;
       if (saved && saved.scroll != null && saved.scroll !== ui.ScrollMode.PAGE) viewer.scrollMode = saved.scroll;
       if (saved && saved.spread != null) viewer.spreadMode = saved.spread;
-      buildLayers(); // the viewer's layer settings exist from here
+      buildLayers();
+      landmarks();
+      applyColours();
       showLoading(false);
     });
+    eventBus.on('textlayerrendered', (e) => { pageNote(viewer.getPageView(e.pageNumber - 1)); });
+    eventBus.on('textlayerrendered', (e) => { const w = textWaits.get(e.pageNumber); if (w) { textWaits.delete(e.pageNumber); w(); } });
     eventBus.on('pagechanging', (e) => { pageChanged(e.pageNumber); });
     eventBus.on('scalechanging', (e) => { zoomChanged(e.scale, e.presetValue); });
-    eventBus.on('rotationchanging', () => { remember(); });
+    eventBus.on('rotationchanging', () => { remember(); setTimeout(applyColours, 0); });
     eventBus.on('updatefindmatchescount', (e) => findCount(e.matchesCount));
     eventBus.on('updatefindcontrolstate', (e) => { findCount(e.matchesCount, e.state); });
   }
 
-  // ------------------------------------------------------------------ opening
+  /*
+  |--------------------------------------------------------------------------
+  | Opening
+  |--------------------------------------------------------------------------
+  */
+  /**
+   * openPath
+   *
+   * Asks for the file's details and the PDF engine at the same time (each a request of its own). With nothing open
+   * when the file isn't there, it goes to the start screen, not an empty window.
+   *
+   * Each request to LiteOS costs a few hundred milliseconds. Up to 16 MB, one streamed request (pdf.js draws as the
+   * bytes arrive) beats several ranges; past that, only the ranges the pages on screen need are read, 1 MB at a time.
+   * A PDF on a USB stick (LiteLink device) is read from the stick whole, then handed to pdf.js.
+   */
   async function openPath(path) {
     closeAllPops();
-    // the file's details and the PDF engine at the same time (each a request of its own)
     const [entry] = await Promise.all([OS.fs.stat(path).catch(() => null), ensureViewer().catch(() => null)]);
     if (!entry) {
       dropRecent(path);
-      if (!doc) backToStart(); // nothing open: the start screen, not an empty window
+      if (!doc) backToStart();
       OS.dialog.alert({ title: 'The PDF isn’t there', message: '“' + U.basename(path) + '” couldn’t be found. It may have been moved, renamed or deleted.' });
       return;
     }
-    // Each request to LiteOS costs a few hundred milliseconds. Up to 16 MB, one streamed request (pdf.js draws as the
-    // bytes arrive) beats several ranges; past that, only the ranges the pages on screen need are read, 1 MB at a time.
     const big = entry.size > 16 * 1048576;
     const file = { path, name: entry.name || U.basename(path), size: entry.size, mtime: entry.mtime };
-    // a PDF on a USB stick (LiteLink device) is read from the stick whole, then handed to pdf.js
     if (OS.fs.isUsb(path)) {
       let data;
       try { data = new Uint8Array(await (await OS.fs.readBlob(path)).arrayBuffer()); } catch (e) {
@@ -248,6 +313,13 @@ LiteOS.ready((OS) => {
     await open({ name, data: true, size: buffer.byteLength }, { data: new Uint8Array(buffer) });
   }
 
+  /**
+   * open
+   *
+   * Links to other files ("report.pdf", "../data.xlsx") resolve against the PDF's folder on the drive. Once the PDF
+   * is read, it waits for where this file was left. A file on a stick isn't added to the recent list: the stick may
+   * not be there next time.
+   */
   async function open(file, source) {
     if (!(await keepOrDiscard())) return;
     showReader();
@@ -269,7 +341,6 @@ LiteOS.ready((OS) => {
       wasmUrl: PDFJS + 'wasm/',
       iccUrl: PDFJS + 'iccs/',
       enableXfa: false,
-      // links to other files ("report.pdf", "../data.xlsx") resolve against the PDF's folder on the drive
       docBaseUrl: file.path ? DRIVE_BASE + U.dirname(file.path).split('/').map(encodeURIComponent).join('/').replace(/\/?$/, '/') : undefined,
     }, source));
     let wrong = false;
@@ -290,11 +361,18 @@ LiteOS.ready((OS) => {
       if (!task || task.destroyed) { backToStart(); return; }
       console.error(e);
       const damaged = e && e.name === 'InvalidPDFException';
+      /** pdf.js mends most damage itself; what it refuses is rebuilt from the objects that are whole, then tried again. */
+      if (damaged && !file.repaired) {
+        showLoading(true, 'Mending ' + file.name);
+        const fixed = await repairCopy(source);
+        if (fixed) { await open(Object.assign({}, file, { repaired: fixed.pages }), { data: fixed.bytes }); return; }
+        showLoading(false);
+      }
       await OS.dialog.alert({ title: damaged ? '“' + file.name + '” isn’t a PDF PDF Viewer can read' : 'Couldn’t open “' + file.name + '”', message: damaged ? 'The file may be damaged, or not be a PDF.' : (e && e.message) || 'Something went wrong while reading it.' });
       backToStart();
       return;
     }
-    await storeReady; // where this file was left
+    await storeReady;
     setDirty(false);
     doc.annotationStorage.onSetModified = () => { checkDirty(); notesSoon(); };
     doc.annotationStorage.onResetModified = () => setDirty(false);
@@ -310,12 +388,21 @@ LiteOS.ready((OS) => {
     hist.back = []; hist.fwd = []; histButtons();
     labels = null;
     doc.getPageLabels().then((l) => { if (l && l.some((x, i) => x && x !== String(i + 1))) { labels = l; viewer.setPageLabels(l); pageChanged(viewer.currentPageNumber); } }).catch(() => {});
-    if (file.path && !OS.fs.isUsb(file.path)) addRecent(file.path, file.name, doc.numPages, file.mtime); // a stick may not be there next time
+    if (file.path && !OS.fs.isUsb(file.path)) addRecent(file.path, file.name, doc.numPages, file.mtime);
+    loadSavedMarks(doc);
     renderNotes();
+    docNotes(file);
     if (pendingTool) { const t = pendingTool; pendingTool = null; setTimeout(() => startTool(t), 400); }
     if (findOpen) runFind('');
   }
   async function closeDoc() {
+    stopReading(true);
+    hideNote();
+    scanned = false;
+    savedMarks = [];
+    noteEdits.clear();
+    editingNote = null;
+    tempBookmarks = [];
     if (task) { try { await task.destroy(); } catch (e) { /* gone */ } }
     task = null;
     doc = null;
@@ -325,7 +412,11 @@ LiteOS.ready((OS) => {
     $('#outline').innerHTML = '';
   }
 
-  // ------------------------------------------------------------------ screens
+  /*
+  |--------------------------------------------------------------------------
+  | Screens
+  |--------------------------------------------------------------------------
+  */
   function showReader() {
     document.body.classList.remove('pv-home-on');
     $('#start').hidden = true;
@@ -349,14 +440,24 @@ LiteOS.ready((OS) => {
     if (text) $('#loadingText').textContent = text;
   }
 
-  // ------------------------------------------------------------------ the home screen
-  // A side bar (Home, Recent, Starred, and the places PDFs are), a search of the drive's PDFs, New PDF and Open file
-  // along the top; Home has a greeting and a drop target, the tools, then the recent PDFs as first-page previews
-  // (or a list), sorted by when they were opened, name or folder, each with a star.
+  /*
+  |--------------------------------------------------------------------------
+  | The home screen
+  |--------------------------------------------------------------------------
+  |
+  | A side bar (Home, Recent, Starred, and the places PDFs are), a search of the drive's PDFs, New PDF and Open file
+  | along the top; Home has a greeting and a drop target, the tools, then the recent PDFs as first-page previews
+  | (or a list), sorted by when they were opened, name or folder, each with a star.
+  |
+  */
   const W = 'fill="#fff"';
   const SOFT = 'fill="#fff" fill-opacity=".45"';
   const LINE = 'fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
-  // each tool its own colour and a small two-tone picture of what it does, drawn on a 32-unit grid
+  /**
+   * TOOLS
+   *
+   * Each tool its own colour and a small two-tone picture of what it does, drawn on a 32-unit grid.
+   */
   const TOOLS = [
     { id: 'combine', colour: '#7E57C2', name: 'Combine files', text: 'Put several PDFs and pictures into one',
       art: '<rect ' + SOFT + ' x="3" y="5" width="9" height="12" rx="1.5"/><rect ' + SOFT + ' x="3" y="19" width="9" height="9" rx="1.5"/><path ' + LINE + ' d="M13 11h3l3 5M13 23.5h3l3-5"/><rect ' + W + ' x="19" y="8" width="10" height="16" rx="1.5"/>' },
@@ -377,7 +478,10 @@ LiteOS.ready((OS) => {
   const PLACES = [['/Desktop', 'Desktop', 'pv-desktop'], ['/Documents', 'Documents', 'pv-folder'], ['/Downloads', 'Downloads', 'pv-download']];
   const home = { view: 'home', folder: null, query: '', results: null, navOpen: false };
 
-  // the drives under Locations: My drive, then the USB drives of a LiteLink device (none elsewhere), kept up to date
+  /**
+   * The drives under Locations: My drive, then the USB drives of a LiteLink device (none elsewhere), kept up to
+   * date.
+   */
   const USBX = window.LOS_usb || null;
   let myDrive = 'My drive';
   let usbDrives = [];
@@ -405,10 +509,10 @@ LiteOS.ready((OS) => {
     return U.dirname(p) || '/';
   }
   const whereOf = (path) => crumbs(parentDir(path)).map((c) => c.label).join(' › ');
+  /** A USB drive pulled out while it was open goes back to Home. */
   async function refreshDrives() {
     try { const mine = ((await OS.fs.drives()) || []).find((d) => d.path === '/'); if (mine && mine.name) myDrive = mine.name; } catch (e) { /* keep the name */ }
     try { usbDrives = USBX ? (await USBX.drives()) || [] : []; } catch (e) { usbDrives = []; }
-    // a USB drive pulled out while it was open goes back to Home
     if (home.view === 'folder' && isUsbPath(home.folder) && !usbDrives.some((d) => home.folder.startsWith(d.path || 'usb:' + d.id + ':'))) { home.view = 'home'; home.folder = null; }
     if (document.querySelector('.pv-home-nav')) renderStart();
   }
@@ -445,11 +549,11 @@ LiteOS.ready((OS) => {
       const acts = '<span class="pv-file-acts"><button type="button" class="icon-btn pv-star' + (star ? ' on' : '') + '" data-star="' + esc(it.path) + '" aria-pressed="' + star + '" title="' + (star ? 'Remove the star' : 'Star') + '" aria-label="' + (star ? 'Remove the star from ' : 'Star ') + esc(it.name) + '">' + ico('pv-star', 15) + '</button>' +
         '<button type="button" class="icon-btn" data-filemenu="' + esc(it.path) + '" title="More" aria-label="More for ' + esc(it.name) + '">' + ico('pv-more', 15) + '</button></span>';
       if (list) {
-        return '<div class="pv-row-file" role="listitem"><button type="button" class="pv-row-open" data-open="' + esc(it.path) + '" title="' + esc(it.path) + '">' +
+        return '<div class="pv-row-file" role="listitem"><button type="button" class="pv-row-open" data-open="' + esc(it.path) + '" title="' + esc(where + ' › ' + it.name) + '">' +
           '<span class="pv-row-ico">' + OS.fileTile({ name: it.name, type: 'file' }, 28) + '</span>' +
           '<span class="pv-row-name">' + esc(it.name) + '</span><span class="pv-row-where">' + esc(where) + '</span><span class="pv-row-sub">' + esc(sub) + '</span></button>' + acts + '</div>';
       }
-      return '<div class="pv-card" role="listitem"><button type="button" class="pv-card-open" data-open="' + esc(it.path) + '" title="' + esc(it.path) + '">' +
+      return '<div class="pv-card" role="listitem"><button type="button" class="pv-card-open" data-open="' + esc(it.path) + '" title="' + esc(where + ' › ' + it.name) + '">' +
         '<span class="pv-card-thumb' + (it.thumb ? '' : ' none') + '"><span class="pv-badge">PDF</span>' + thumbHtml(it) + '</span>' +
         '<span class="pv-card-name">' + esc(it.name) + '</span><span class="pv-card-sub">' + esc(sub) + '</span>' +
         '<span class="pv-card-where">' + ico('pv-folder', 13) + esc(where) + '</span></button>' + acts + '</div>';
@@ -474,8 +578,13 @@ LiteOS.ready((OS) => {
       '<button type="button" role="radio" data-homeview="list" class="' + (store.home.view === 'list' ? 'active' : '') + '" aria-checked="' + (store.home.view === 'list') + '" title="List" aria-label="List">' + ico('pv-list', 14) + '</button></div>';
   }
 
+  /**
+   * renderStart
+   *
+   * The main folders and the drives, flat: a folder inside one lights the one it's in. Narrow windows fold the side
+   * bar to its icons: the toggle at its foot opens it over the page, which keeps its size.
+   */
   async function renderStart() {
-    // the main folders and the drives, flat: a folder inside one lights the one it's in
     const cur = home.view === 'folder' && home.folder ? rootOf(home.folder).path : null;
     const navRow = (view, label, icon, folder) => {
       const on = home.view === view && (view !== 'folder' || cur === folder);
@@ -487,7 +596,6 @@ LiteOS.ready((OS) => {
       PLACES.map(([p, l, i]) => navRow('folder', l, i, p)).join('') +
       '<div class="pv-nav-head">Drives</div>' +
       drives().map((d) => navRow('folder', d.label, d.icon, d.path)).join('') +
-      // narrow windows fold the side bar to its icons: this opens it over the page, which keeps its size
       '<button type="button" class="pv-nav-row pv-nav-toggle" data-navtoggle aria-expanded="' + home.navOpen + '" title="' + (home.navOpen ? 'Collapse' : 'Expand') + '">' + ico('pv-menu', 16) + '<span>Collapse</span></button></nav>';
     const top = '<div class="pv-home-top"><label class="search pv-home-search">' + OS.icon('search', 15) +
       '<input class="input" id="homeSearch" type="search" placeholder="Search PDFs on your drive" aria-label="Search PDFs on your drive" autocomplete="off" value="' + esc(home.query) + '"></label>' +
@@ -495,8 +603,10 @@ LiteOS.ready((OS) => {
       '<button type="button" class="btn btn-primary" data-act="open">' + ico('pv-folder', 15) + 'Open file</button></div>';
     $('#start').innerHTML = '<div class="pv-home' + (home.navOpen ? ' nav-open' : '') + '">' + nav + '<div class="pv-home-main">' + top + '<div class="pv-home-body" id="homeBody"></div></div></div>';
     await renderBody();
+    pruneRecent();
     if (home.view === 'search') { const s = $('#homeSearch'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
   }
+  /** Browsing a folder shows the folder's own folders, then its PDFs (nothing else). */
   async function renderBody() {
     const body = $('#homeBody');
     if (!body) return;
@@ -518,7 +628,6 @@ LiteOS.ready((OS) => {
       const items = sorted(store.starred.map((p) => fileItem(p)));
       body.innerHTML = sectionHead('Starred', items.length, true) + (items.length ? itemsHtml(items) : '<div class="pv-home-empty">Star a PDF to keep it here: the star is on each file.</div>');
     } else if (home.view === 'folder') {
-      // browsing: the folder's own folders, then its PDFs (nothing else)
       const folder = home.folder;
       body.innerHTML = folderHead(folder, null) + '<div class="pv-home-empty">Looking in this folder…</div>';
       let entries = [];
@@ -585,7 +694,7 @@ LiteOS.ready((OS) => {
     if (id === 'combine' || id === 'pictures') organizer.open(id);
     else { pendingTool = id === 'markup' ? 'highlight' : id; openDialog(); }
   });
-  // a preview that can't be loaded (its picture gone) shows the file's icon instead of a broken image
+  /** A preview that can't be loaded (its picture gone) shows the file's icon instead of a broken image. */
   $('#start').addEventListener('error', (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement) || !img.closest('.pv-card-thumb')) return;
@@ -603,7 +712,7 @@ LiteOS.ready((OS) => {
     if (btn) { btn.setAttribute('aria-expanded', String(on)); btn.title = on ? 'Collapse' : 'Expand'; }
   }
   $('#start').addEventListener('keydown', (e) => { if (e.key === 'Escape' && home.navOpen) { setNavOpen(false); const b = $('#start').querySelector('[data-navtoggle]'); if (b) b.focus(); } });
-  // a window made wide again shows the whole side bar anyway
+  /** A window made wide again shows the whole side bar anyway. */
   window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (!e.matches && home.navOpen) setNavOpen(false); });
 
   function toggleStar(path) {
@@ -628,7 +737,7 @@ LiteOS.ready((OS) => {
     OS.menu([item('opened', 'Last opened'), item('name', 'Name'), item('folder', 'Folder')], { x: r.left, y: r.bottom + 2 });
   }
 
-  // a new PDF: one blank A4 page, saved where the user says, then opened
+  /** A new PDF: one blank A4 page, saved where the user says, then opened. */
   async function newPdf() {
     const target = await OS.dialog.save({ title: 'New PDF', defaultName: 'Untitled.pdf', ext: 'pdf', startIn: home.view === 'folder' && home.folder ? home.folder : '/Documents' });
     if (!target) return;
@@ -652,9 +761,10 @@ LiteOS.ready((OS) => {
     } catch (e) { showLoading(false); OS.notify('The new PDF couldn’t be made.', 'error'); }
   }
 
-  let pendingTool = null; // a hub tool waiting for its PDF to open
+  /** A hub tool waiting for its PDF to open. */
+  let pendingTool = null;
 
-  // the first page as a small picture, for the hub (once per file, again when the file changes)
+  /** The first page as a small picture, for the hub (once per file, again when the file changes). */
   const THUMB_DIR = STATE_DIR + '/thumbs';
   const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(16); };
   async function keepThumb(path, mtime) {
@@ -693,27 +803,52 @@ LiteOS.ready((OS) => {
     keepThumb(path, mtime);
   }
   function dropRecent(path) { store.recent = store.recent.filter((r) => r.path !== path); saveStore(); }
+  /**
+   * Files in Recent that are gone (moved, renamed or deleted, here or in another window) leave it when the start
+   * screen shows; a USB drive's files, and any the drive couldn't be asked about (offline), stay.
+   */
+  let pruning = null;
+  function pruneRecent() {
+    if (pruning) return pruning;
+    const list = store.recent.filter((r) => !isUsbPath(r.path));
+    const gone = (e) => e && (e.status === 404 || /not found/i.test(e.message || ''));
+    pruning = Promise.all(list.map((r) => OS.fs.stat(r.path).then(() => null, (e) => (gone(e) ? r.path : null)))).then((paths) => {
+      pruning = null;
+      const out = new Set(paths.filter(Boolean));
+      if (!out.size) return;
+      store.recent = store.recent.filter((r) => !out.has(r.path));
+      store.starred = store.starred.filter((p) => !out.has(p));
+      saveStore();
+      if ($('#homeBody')) renderBody();
+    }, () => { pruning = null; });
+    return pruning;
+  }
 
-  // a PDF dropped on the window from this device opens from memory (Save a copy puts it on the drive)
+  /** A PDF dropped on the window from this device opens from memory (Save a copy puts it on the drive). */
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('pv-dropping'); } });
   document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('pv-dropping'); });
-  // the Organise view's own drop stops the event before the document sees it: clear the veil on the way down
+  /** The Organise view's own drop stops the event before the document sees it: clear the veil on the way down. */
   document.addEventListener('drop', () => document.body.classList.remove('pv-dropping'), true);
   document.addEventListener('dragend', () => document.body.classList.remove('pv-dropping'), true);
+  /** Several PDFs or pictures dropped on the home screen: combine them. */
   document.addEventListener('drop', async (e) => {
     document.body.classList.remove('pv-dropping');
     const all = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
     const f = all[0];
     if (!f) return;
     e.preventDefault();
-    // several PDFs or pictures dropped on the home screen: combine them
     if (all.length > 1 && !doc && organizer && !organizer.active) { organizer.openWith(all); return; }
     if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { OS.notify('Only PDF files open here.', 'error'); return; }
     openData(f.name, await f.arrayBuffer());
   });
 
-  // ------------------------------------------------------------------ pages, zoom, rotation
-  let labels = null; // page labels (i, ii, 1, 2…) when the PDF has its own
+  /*
+  |--------------------------------------------------------------------------
+  | Pages, zoom, rotation
+  |--------------------------------------------------------------------------
+  */
+  /** Page labels (i, ii, 1, 2…) when the PDF has its own. */
+  let labels = null;
   const labelOf = (n) => (labels && labels[n - 1] ? labels[n - 1] : String(n));
   function pageChanged(n) {
     if (document.activeElement !== $('#pageNo')) $('#pageNo').value = labelOf(n);
@@ -737,12 +872,13 @@ LiteOS.ready((OS) => {
     fb.setAttribute('aria-label', fb.title);
     remember();
   }
-  /** The page, zoom and rotation of the open file, for next time. */
+  /** The page, zoom and rotation of the open file, for next time. Presentation's own layout isn't kept. */
   function remember() {
     if (!viewer || !current || !current.path || !doc) return;
     const v = viewer.currentScaleValue;
-    if (presenting) return; // presentation's own layout isn't kept
-    store.files[current.path] = { page: viewer.currentPageNumber, scale: typeof v === 'string' && isNaN(+v) ? v : +(+v).toFixed(3), rotation: viewer.pagesRotation || 0, scroll: viewer.scrollMode, spread: viewer.spreadMode };
+    if (presenting) return;
+    /** The place is updated; what else is kept with the file (its bookmarks) stays. */
+    store.files[current.path] = Object.assign(store.files[current.path] || {}, { page: viewer.currentPageNumber, scale: typeof v === 'string' && isNaN(+v) ? v : +(+v).toFixed(3), rotation: viewer.pagesRotation || 0, scroll: viewer.scrollMode, spread: viewer.spreadMode });
     saveStoreSoon();
   }
   function zoomStep(dir) {
@@ -751,11 +887,11 @@ LiteOS.ready((OS) => {
     const next = dir > 0 ? ZOOMS.find((z) => z > s + 0.001) : [...ZOOMS].reverse().find((z) => z < s - 0.001);
     if (next) viewer.currentScaleValue = next;
   }
+  /** A label (iv, A-3) when the PDF has them, else the page's number. */
   $('#pageNo').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       const typed = $('#pageNo').value.trim();
-      // a label (iv, A-3) when the PDF has them, else the page's number
       let n = labels ? labels.findIndex((l) => l && l.toLowerCase() === typed.toLowerCase()) + 1 : 0;
       if (!n) n = parseInt(typed, 10);
       if (doc && n >= 1 && n <= doc.numPages) { pushHistory(); viewer.currentPageNumber = n; }
@@ -766,7 +902,7 @@ LiteOS.ready((OS) => {
   $('#pageNo').addEventListener('focus', () => $('#pageNo').select());
   $('#pageNo').addEventListener('blur', () => { if (viewer) $('#pageNo').value = labelOf(viewer.currentPageNumber); });
 
-  // Ctrl+wheel (and a touchpad's pinch, which arrives as one) zooms
+  /** Ctrl+wheel (and a touchpad's pinch, which arrives as one) zooms. */
   container.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
@@ -776,11 +912,16 @@ LiteOS.ready((OS) => {
     viewer.updateScale ? viewer.updateScale({ scaleFactor: next / viewer.currentScale, origin: [e.clientX, e.clientY] }) : (viewer.currentScaleValue = next);
   }, { passive: false });
 
-  // ------------------------------------------------------------------ thumbnails
+  /*
+  |--------------------------------------------------------------------------
+  | Thumbnails
+  |--------------------------------------------------------------------------
+  */
   const thumbsEl = $('#thumbs');
   const thumbsObserver = new IntersectionObserver((entries) => {
     entries.forEach((en) => { if (en.isIntersecting) drawThumb(en.target); });
   }, { root: thumbsEl, rootMargin: '300px 0px' });
+  /** A first guess at the shape from page 1 until each is drawn. */
   function buildThumbs() {
     thumbsObserver.disconnect();
     const n = doc.numPages;
@@ -790,7 +931,6 @@ LiteOS.ready((OS) => {
         '<span class="pv-thumb-page"><canvas width="0" height="0"></canvas></span><span class="pv-thumb-no">' + i + '</span></button>';
     }
     thumbsEl.innerHTML = html;
-    // a first guess at the shape from page 1 until each is drawn
     doc.getPage(1).then((p) => {
       const vp = p.getViewport({ scale: 1 });
       thumbsEl.style.setProperty('--thumb-ratio', String(vp.height / vp.width));
@@ -816,6 +956,7 @@ LiteOS.ready((OS) => {
       page.cleanup();
     } catch (e) { btn.dataset.drawn = ''; }
   }
+  /** Keeps the current page's thumbnail in view, unless the pane is being scrolled by hand. */
   function markThumb(n) {
     const prev = thumbsEl.querySelector('.pv-thumb.on');
     if (prev) { prev.classList.remove('on'); prev.setAttribute('aria-selected', 'false'); }
@@ -823,7 +964,6 @@ LiteOS.ready((OS) => {
     if (!t) return;
     t.classList.add('on');
     t.setAttribute('aria-selected', 'true');
-    // keep the current page's thumbnail in view, unless the pane is being scrolled by hand
     const r = t.getBoundingClientRect();
     const pr = thumbsEl.getBoundingClientRect();
     if (r.top < pr.top || r.bottom > pr.bottom) t.scrollIntoView({ block: 'nearest' });
@@ -839,7 +979,12 @@ LiteOS.ready((OS) => {
     else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); if (n > 1) { viewer.currentPageNumber = n - 1; thumbsEl.querySelector('[data-page="' + (n - 1) + '"]').focus(); } }
   });
 
-  // ------------------------------------------------------------------ outline
+  /*
+  |--------------------------------------------------------------------------
+  | Outline
+  |--------------------------------------------------------------------------
+  */
+  /** Each item's page is found, for the outline to follow the page being read. */
   async function buildOutline() {
     const el = $('#outline');
     let items = null;
@@ -859,7 +1004,6 @@ LiteOS.ready((OS) => {
     }).join('');
     el.innerHTML = branch(items, 0);
     el._nodes = nodes;
-    // each item's page, for the outline to follow the page being read
     outlinePages = [];
     const d = doc;
     for (const [id, it] of nodes) {
@@ -876,7 +1020,10 @@ LiteOS.ready((OS) => {
     if (viewer) followOutline(viewer.currentPageNumber);
   }
   let outlinePages = [];
-  /** Mark the outline item the page being read belongs to (the last one starting on or before it, or its visible parent). */
+  /**
+   * Mark the outline item the page being read belongs to (the last one starting on or before it, or its visible
+   * parent). Inside a collapsed branch: its nearest visible ancestor.
+   */
   function followOutline(n) {
     const el = $('#outline');
     if (!outlinePages.length || !el._nodes) return;
@@ -885,7 +1032,6 @@ LiteOS.ready((OS) => {
     el.querySelectorAll('.pv-node-name.here').forEach((x) => x.classList.remove('here'));
     if (!best) return;
     let node = el.querySelector('[data-node="' + best.id + '"]');
-    // inside a collapsed branch: its nearest visible ancestor
     for (let p = node.parentElement.closest('.pv-node'); p; p = p.parentElement.closest('.pv-node')) if (p.getAttribute('aria-expanded') === 'false') node = p;
     node.querySelector(':scope > .pv-node-row .pv-node-name').classList.add('here');
   }
@@ -907,7 +1053,11 @@ LiteOS.ready((OS) => {
     else if (it.url) openExternal(it.url);
   });
 
-  // side pane tabs and the toggle
+  /*
+  |--------------------------------------------------------------------------
+  | Side pane tabs and the toggle
+  |--------------------------------------------------------------------------
+  */
   $('#side').addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]');
     if (!t) return;
@@ -925,7 +1075,11 @@ LiteOS.ready((OS) => {
     $('#sideBtn').classList.toggle('active', show);
   }
 
-  // ------------------------------------------------------------------ back and forward
+  /*
+  |--------------------------------------------------------------------------
+  | Back and forward
+  |--------------------------------------------------------------------------
+  */
   const hist = { back: [], fwd: [] };
   const here = () => ({ page: viewer.currentPageNumber, top: container.scrollTop, left: container.scrollLeft });
   function pushHistory() {
@@ -952,7 +1106,11 @@ LiteOS.ready((OS) => {
     $('#fwdBtn').disabled = !hist.fwd.length;
   }
 
-  // ------------------------------------------------------------------ page layout
+  /*
+  |--------------------------------------------------------------------------
+  | Page layout
+  |--------------------------------------------------------------------------
+  */
   function layoutMenu(btn) {
     if (!viewer) return;
     const r = btn.getBoundingClientRect();
@@ -965,19 +1123,29 @@ LiteOS.ready((OS) => {
       scroll(sm.VERTICAL, 'Down the page'), scroll(sm.HORIZONTAL, 'Across'), scroll(sm.WRAPPED, 'Wrapped'), scroll(sm.PAGE, 'One page at a time'),
       { header: 'Pages' },
       spread(sp.NONE, 'One page'), spread(sp.ODD, 'Two pages'), spread(sp.EVEN, 'Book (cover on its own)'),
+      { header: 'Page colour' },
+      ...colourItems(),
       'sep',
       { label: 'Presentation', key: 'F5', icon: 'pv-present', action: present },
     ], { x: r.left, y: r.bottom + 2 });
   }
 
-  // ------------------------------------------------------------------ presentation
-  // The pages alone, full screen, one at a time and fitted to the screen; the layout before is put back after.
+  /*
+  |--------------------------------------------------------------------------
+  | Presentation
+  |--------------------------------------------------------------------------
+  |
+  | The pages alone, full screen, one at a time and fitted to the screen; the layout before is put back after.
+  |
+  */
   let presenting = null;
+  /**
+   * Full screen where the browser allows it; where it refuses or never answers (kiosks, embedded browsers), inside the
+   * window.
+   */
   async function present() {
     if (!viewer || !doc || presenting) return;
     presenting = { scroll: viewer.scrollMode, spread: viewer.spreadMode, scale: viewer.currentScaleValue, page: viewer.currentPageNumber, full: false };
-    // full screen where the browser allows it; where it refuses or never answers (kiosks, embedded browsers), inside
-    // the window
     const stage = $('#stage');
     const full = stage.requestFullscreen ? Promise.race([stage.requestFullscreen().then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 1500))]) : Promise.resolve(false);
     presenting.full = await full;
@@ -1012,7 +1180,11 @@ LiteOS.ready((OS) => {
     if (viewer.currentPageNumber < doc.numPages) viewer.currentPageNumber += 1;
   });
 
-  // ------------------------------------------------------------------ attachments
+  /*
+  |--------------------------------------------------------------------------
+  | Attachments
+  |--------------------------------------------------------------------------
+  */
   async function buildAttachments() {
     const el = $('#attachments');
     const tab = $('#side [data-tab="attachments"]');
@@ -1043,9 +1215,13 @@ LiteOS.ready((OS) => {
     } catch (err) { OS.notify('The attached file couldn’t be saved.', 'error'); }
   });
 
-  // ------------------------------------------------------------------ layers (optional content)
+  /*
+  |--------------------------------------------------------------------------
+  | Layers (optional content)
+  |--------------------------------------------------------------------------
+  */
   let ocConfig = null;
-  // one configuration per document: the one the viewer draws with, changed in place
+  /** One configuration per document: the one the viewer draws with, changed in place. */
   async function buildLayers() {
     ocConfig = null;
     try { ocConfig = await viewer.optionalContentConfigPromise; } catch (e) { ocConfig = null; }
@@ -1073,7 +1249,11 @@ LiteOS.ready((OS) => {
     renderLayers();
   });
 
-  // ------------------------------------------------------------------ marking up
+  /*
+  |--------------------------------------------------------------------------
+  | Marking up
+  |--------------------------------------------------------------------------
+  */
   const HIGHLIGHTS = [['yellow', '#FFFF98'], ['green', '#53FFBC'], ['blue', '#80EBFF'], ['pink', '#FFCBE6'], ['red', '#FF4F5F']];
   const INKS = [['Black', '#000000'], ['Blue', '#1F4FD1'], ['Red', '#D63B41'], ['Green', '#1F9D61'], ['Orange', '#E8840C']];
   const SIZES = { ink: [['Fine', 1], ['Medium', 3], ['Thick', 6], ['Marker', 12]], text: [['Small', 10], ['Normal', 14], ['Large', 20], ['Heading', 28]] };
@@ -1125,7 +1305,7 @@ LiteOS.ready((OS) => {
     startTool(activeTool === t ? null : t);
   });
 
-  // colour and size for the tool in use: a flyout of swatches under the button
+  /** Colour and size for the tool in use: a flyout of swatches under the button. */
   function toolOptions(btn) {
     closeAllPops();
     const t = activeTool;
@@ -1175,17 +1355,19 @@ LiteOS.ready((OS) => {
   }
   /** Edited only when saving would write something: turning on a tool makes the file's own marks editable (pdf.js
    *  marks its storage modified then), but an untouched mark has nothing to write. */
+  /** A stroke still being drawn isn't in the storage yet, but it can be undone: it counts. */
   const checkDirty = U.debounce(() => {
     if (!doc) return;
     let n = 0;
     try { const ser = doc.annotationStorage.serializable; n = ser && ser.map ? ser.map.size : 0; } catch (e) { n = 1; }
-    // a stroke still being drawn isn't in the storage yet, but it can be undone: it counts
     const edited = !!n || canUndo;
     if (edited !== dirty) setDirty(edited);
   }, 150);
 
-  // a picture (or a signature) is put on the page as pdf.js does with a pasted image: centred on the page in view,
-  // then moved and resized like any mark
+  /**
+   * A picture (or a signature) is put on the page as pdf.js does with a pasted image: centred on the page in view,
+   * then moved and resized like any mark.
+   */
   function placeImage(file) {
     if (!uiManager || !uiManager.currentLayer) { OS.notify('Scroll to a page first, then add the picture.', 'error'); return; }
     const dt = new DataTransfer();
@@ -1201,8 +1383,14 @@ LiteOS.ready((OS) => {
     } catch (e) { OS.notify('That picture couldn’t be added.', 'error'); }
   }
 
-  // ------------------------------------------------------------------ signatures
-  // Drawn, typed or from a picture, placed as a picture of the signature; kept (if asked) in /.apps/pdf/signatures/
+  /*
+  |--------------------------------------------------------------------------
+  | Signatures
+  |--------------------------------------------------------------------------
+  |
+  | Drawn, typed or from a picture, placed as a picture of the signature; kept (if asked) in /.apps/pdf/signatures/
+  |
+  */
   const SIG_DIR = STATE_DIR + '/signatures';
   function signMenu(btn) {
     const r = btn.getBoundingClientRect();
@@ -1320,36 +1508,213 @@ LiteOS.ready((OS) => {
     return new Promise((r) => out.toBlob(r, 'image/png'));
   }
 
-  // ------------------------------------------------------------------ the Notes tab: the marks made in this file
-  const KIND = { highlight: 'Highlight', ink: 'Drawing', freetext: 'Text', stamp: 'Picture', signature: 'Signature' };
+  /*
+  |--------------------------------------------------------------------------
+  | The Notes tab: the marks made in this file
+  |--------------------------------------------------------------------------
+  */
+  /*
+  |--------------------------------------------------------------------------
+  | Notes and bookmarks (the Notes tab)
+  |--------------------------------------------------------------------------
+  |
+  | The places to come back to: bookmarks first, then every mark by page, each a click away. Any mark can carry a
+  | note: the marks made now through pdf.js's own comment (editor.comment), the file's own marks (highlights,
+  | drawings, sticky notes, shapes…, read with getAnnotations) through the annotation storage, as pdf.js's
+  | annotation layer does; either way Save writes the note into the PDF as the mark's text, so other readers show it.
+  | A mark's floating bar gains a Note button. Bookmarks (Ctrl+D, View › Bookmark this page, or the button at the
+  | top of the tab) are the reader's own: a page and the place on it, with a name, kept with the file's place in
+  | /.apps/pdf/state.json, not in the PDF.
+  */
+  const KIND = { highlight: 'Highlight', ink: 'Drawing', freetext: 'Text', stamp: 'Picture', signature: 'Signature', underline: 'Underline', strikeout: 'Strike-out', squiggly: 'Squiggle', note: 'Sticky note', shape: 'Shape', caret: 'Insert mark' };
+  const SAVED_KIND = { Highlight: 'highlight', Underline: 'underline', StrikeOut: 'strikeout', Squiggly: 'squiggly', Ink: 'ink', FreeText: 'freetext', Stamp: 'stamp', Text: 'note', Square: 'shape', Circle: 'shape', Line: 'shape', Polygon: 'shape', PolyLine: 'shape', Caret: 'caret' };
+  const EDITOR_PREFIX = 'pdfjs_internal_editor_';
+  let savedMarks = [];
+  const noteEdits = new Map();
+  let editingNote = null;
+  let tempBookmarks = [];
+  let noteRows = new Map();
+  /** The file's own marks, every page in the background (a long document a few pages at a time). */
+  async function loadSavedMarks(d) {
+    const out = [];
+    const n = Math.min(d.numPages, 3000);
+    for (let i = 1; i <= n; i++) {
+      if (d !== doc) return;
+      try {
+        const annots = await (await d.getPage(i)).getAnnotations({ intent: 'display' });
+        annots.forEach((a) => {
+          const kind = SAVED_KIND[a.subtype];
+          if (!kind || a.noView) return;
+          const c = a.color;
+          out.push({ id: a.id, kind, page: i, note: (a.contentsObj && a.contentsObj.str) || '', rect: a.rect, annotationType: a.annotationType, popupRef: a.popupRef || null, colour: c && c.length >= 3 ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : '' });
+        });
+      } catch (e) { /* a damaged page's marks are left out */ }
+      if (i % 25 === 0) { savedMarks = out.slice(); notesSoon(); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    if (d !== doc) return;
+    savedMarks = out;
+    renderNotes();
+  }
+  function bookmarks() {
+    if (!current || !current.path) return tempBookmarks;
+    const f = store.files[current.path] || (store.files[current.path] = {});
+    if (!Array.isArray(f.bookmarks)) f.bookmarks = [];
+    return f.bookmarks;
+  }
+  function addBookmark() {
+    if (!doc || !viewer) return;
+    const page = viewer.currentPageNumber;
+    const loc = viewer._location || null;
+    const b = { id: Date.now().toString(36), page, top: loc && loc.pageNumber === page ? loc.top : null, title: 'Page ' + labelOf(page) };
+    bookmarks().push(b);
+    saveStoreSoon();
+    toggleSide(true);
+    $('#side [data-tab="notes"]').click();
+    editNote('b:' + b.id);
+  }
   function renderNotes() {
     const el = $('#notes');
     if (!doc) { el.innerHTML = ''; return; }
     const rows = [];
-    for (const [, val] of doc.annotationStorage) {
+    const fromFile = new Set();
+    for (const [key, val] of doc.annotationStorage) {
       const type = val && val.constructor && val.constructor._type;
-      if (!type || (val.isEmpty && val.isEmpty())) continue;
+      if (!type || (val.isEmpty && val.isEmpty()) || val.deleted) continue;
+      if (val.annotationElementId) fromFile.add(val.annotationElementId);
       const page = (val.pageIndex != null ? val.pageIndex : val.parent && val.parent.pageIndex) + 1;
       let text = '';
       if (type === 'freetext') { try { text = (val.serialize(false) || {}).value || ''; } catch (e) { text = ''; } }
-      const colour = val.color || '';
-      rows.push({ type, page, text, colour });
+      let note = '';
+      try { const c = val.comment; note = c && !c.deleted ? c.text || '' : ''; } catch (e) { note = ''; }
+      rows.push({ key: 'e:' + key, editor: val, kind: type, page, text, note, colour: val.color || '' });
     }
-    rows.sort((a, b) => a.page - b.page);
-    el.innerHTML = rows.length ? rows.map((r) =>
-      '<button type="button" class="pv-note" role="listitem" data-notepage="' + r.page + '">' +
-      '<span class="pv-note-dot" style="background:' + esc(r.colour || 'var(--muted)') + '"></span>' +
-      '<span class="pv-row-main"><span class="pv-row-name">' + esc(KIND[r.type] || r.type) + ' · page ' + esc(labelOf(r.page)) + '</span>' +
-      (r.text ? '<span class="pv-row-sub">“' + esc(r.text.slice(0, 80)) + '”</span>' : '') + '</span></button>').join('')
-      : '<div class="pv-side-empty">Highlights, drawings, text and signatures you add show here.</div>';
+    savedMarks.forEach((m) => {
+      if (fromFile.has(m.id)) return;
+      rows.push({ key: 'a:' + m.id, mark: m, kind: m.kind, page: m.page, note: noteEdits.has(m.id) ? noteEdits.get(m.id) : m.note, colour: m.colour });
+    });
+    rows.sort((a, b) => a.page - b.page || (a.mark && b.mark ? b.mark.rect[3] - a.mark.rect[3] : 0));
+    const marks = bookmarks().slice().sort((a, b) => a.page - b.page || (b.top || 0) - (a.top || 0));
+    noteRows = new Map(rows.map((r) => [r.key, r]).concat(marks.map((b) => ['b:' + b.id, { key: 'b:' + b.id, bookmark: b, page: b.page }])));
+    const edit = (key, value, place) => '<textarea class="input pv-note-edit" data-edit="' + esc(key) + '" rows="2" placeholder="' + esc(place) + '">' + esc(value || '') + '</textarea>';
+    const actions = (key, label, danger) => '<span class="pv-mark-acts"><button type="button" class="icon-btn" data-note="' + esc(key) + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + ico('pv-notepen', 15) + '</button>' +
+      (danger ? '<button type="button" class="icon-btn danger" data-unmark="' + esc(key) + '" title="Remove bookmark" aria-label="Remove bookmark">' + ico('trash', 15) + '</button>' : '') + '</span>';
+    const bookmarkRow = (b) => {
+      const key = 'b:' + b.id;
+      const editing = editingNote === key;
+      return '<div class="pv-mark' + (editing ? ' editing' : '') + '" role="listitem"><button type="button" class="pv-mark-go" data-go="' + esc(key) + '"><span class="pv-mark-ico">' + ico('pv-bookmark', 14) + '</span>' +
+        '<span class="pv-row-main"><span class="pv-row-name">' + esc(b.title) + '</span><span class="pv-row-sub">Page ' + esc(labelOf(b.page)) + '</span></span></button>' +
+        (editing ? edit(key, b.title, 'Name') : actions(key, 'Rename', true)) + '</div>';
+    };
+    const markRow = (r) => {
+      const editing = editingNote === r.key;
+      return '<div class="pv-mark' + (editing ? ' editing' : '') + '" role="listitem"><button type="button" class="pv-mark-go" data-go="' + esc(r.key) + '">' +
+        '<span class="pv-note-dot" style="background:' + esc(r.colour || 'var(--muted)') + '"></span>' +
+        '<span class="pv-row-main"><span class="pv-row-name">' + esc(KIND[r.kind] || r.kind) + ' · page ' + esc(labelOf(r.page)) + '</span>' +
+        (r.text ? '<span class="pv-row-sub">“' + esc(r.text.slice(0, 80)) + '”</span>' : '') +
+        (r.note && !editing ? '<span class="pv-mark-note">' + esc(r.note) + '</span>' : '') + '</span></button>' +
+        (editing ? edit(r.key, r.note, 'Write a note') : actions(r.key, r.note ? 'Edit the note' : 'Add a note', false)) + '</div>';
+    };
+    el.innerHTML = '<div class="pv-notes-top"><button type="button" class="btn" data-act="bookmark" title="Bookmark this page (Ctrl+D)">' + ico('pv-bookmark', 15) + 'Bookmark this page</button></div>' +
+      (marks.length ? '<div class="pv-notes-head">Bookmarks</div>' + marks.map(bookmarkRow).join('') : '') +
+      (rows.length ? '<div class="pv-notes-head">Marks and notes</div>' + rows.map(markRow).join('')
+        : '<div class="pv-side-empty">Highlights, drawings, text and signatures show here, each with a note if you add one.</div>');
+    const ta = el.querySelector('.pv-note-edit');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   }
-  const notesSoon = U.debounce(renderNotes, 300);
+  const notesSoon = U.debounce(() => { if (!editingNote) renderNotes(); }, 300);
+  function editNote(key) { editingNote = key; renderNotes(); }
+  /** A note (or a bookmark's name) written: kept, and for a mark put where Save writes it into the PDF. */
+  async function commitNote(key, value) {
+    if (editingNote !== key) return;
+    editingNote = null;
+    const text = String(value || '').trim();
+    const r = noteRows.get(key);
+    if (r && r.bookmark) { r.bookmark.title = text || 'Page ' + labelOf(r.bookmark.page); saveStoreSoon(); }
+    else if (r && r.editor) { try { r.editor.comment = text; } catch (e) { console.warn('PDF Viewer: note not kept', e); } checkDirty(); setTimeout(checkDirty, 400); }
+    else if (r && r.mark && text !== (noteEdits.has(r.mark.id) ? noteEdits.get(r.mark.id) : r.mark.note)) {
+      const m = r.mark;
+      noteEdits.set(m.id, text);
+      try {
+        const page = await doc.getPage(m.page);
+        const popup = { deleted: !text, contents: text };
+        const st = doc.annotationStorage;
+        if (!(st.updateEditor && st.updateEditor(m.id, { popup }))) st.setValue(EDITOR_PREFIX + m.id, { id: m.id, annotationType: m.annotationType, page, popup, popupRef: m.popupRef, modificationDate: new Date() });
+      } catch (e) { console.warn('PDF Viewer: note not kept', e); }
+      checkDirty();
+    }
+    renderNotes();
+  }
+  function goTo(key) {
+    const r = noteRows.get(key);
+    if (!r || !viewer) return;
+    pushHistory();
+    if (r.bookmark) {
+      const b = r.bookmark;
+      if (b.top != null) viewer.scrollPageIntoView({ pageNumber: b.page, destArray: [null, { name: 'XYZ' }, null, b.top, null] });
+      else viewer.currentPageNumber = b.page;
+    } else if (r.mark) {
+      viewer.scrollPageIntoView({ pageNumber: r.page, destArray: [null, { name: 'XYZ' }, Math.max(0, r.mark.rect[0] - 24), r.mark.rect[3] + 48, null] });
+    } else {
+      viewer.currentPageNumber = r.page;
+      setTimeout(() => { const div = r.editor && r.editor.div; if (div && div.isConnected) div.scrollIntoView({ block: 'center', inline: 'nearest' }); }, 120);
+    }
+  }
   $('#notes').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-notepage]');
-    if (b && viewer) viewer.currentPageNumber = +b.dataset.notepage;
+    const t = e.target;
+    if (t.closest('[data-act="bookmark"]')) { addBookmark(); return; }
+    const n = t.closest('[data-note]');
+    if (n) { editNote(n.dataset.note); return; }
+    const u = t.closest('[data-unmark]');
+    if (u) {
+      const id = u.dataset.unmark.slice(2);
+      const list = bookmarks();
+      const i = list.findIndex((b) => b.id === id);
+      if (i >= 0) { list.splice(i, 1); saveStoreSoon(); renderNotes(); }
+      return;
+    }
+    const g = t.closest('[data-go]');
+    if (g) goTo(g.dataset.go);
   });
+  $('#notes').addEventListener('keydown', (e) => {
+    const ta = e.target.closest('.pv-note-edit');
+    if (!ta) return;
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitNote(ta.dataset.edit, ta.value); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editingNote = null; renderNotes(); }
+  });
+  $('#notes').addEventListener('focusout', (e) => {
+    const ta = e.target.closest && e.target.closest('.pv-note-edit');
+    if (ta) setTimeout(() => { if (editingNote === ta.dataset.edit && document.activeElement !== ta) commitNote(ta.dataset.edit, ta.value); }, 150);
+  });
+  /** A Note button on the floating bar of the mark picked: the Notes tab opens on that mark, ready to write. */
+  new MutationObserver(() => {
+    container.querySelectorAll('.editToolbar .buttons:not([data-pvnote])').forEach((bar) => {
+      bar.dataset.pvnote = '1';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pv-tb-note';
+      b.title = 'Note';
+      b.setAttribute('aria-label', 'Add a note');
+      b.innerHTML = ico('pv-notepen', 16);
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ed = bar.closest('.annotationEditorLayer > [id]');
+        if (!ed) return;
+        toggleSide(true);
+        $('#side [data-tab="notes"]').click();
+        renderNotes();
+        if (noteRows.has('e:' + ed.id)) editNote('e:' + ed.id);
+      });
+      const del = bar.querySelector('.deleteButton');
+      bar.insertBefore(b, del || null);
+    });
+  }).observe(container, { childList: true, subtree: true });
 
-  // ------------------------------------------------------------------ saving
+  /*
+  |--------------------------------------------------------------------------
+  | Saving
+  |--------------------------------------------------------------------------
+  */
   let dirty = false;
   function setDirty(on) {
     dirty = !!on;
@@ -1363,9 +1728,9 @@ LiteOS.ready((OS) => {
     if (dirty || doc.annotationStorage.size) return doc.saveDocument();
     return doc.getData();
   }
+  /** Puts the tool down first, so a stroke or text still being made is committed and saved with the rest. */
   async function save() {
     if (!doc || !dirty) return true;
-    // put the tool down first, so a stroke or text still being made is committed and saved with the rest
     if (activeTool) { startTool(null); await new Promise((r) => setTimeout(r, 120)); }
     if (!current.path) { await saveCopy(); return false; }
     try {
@@ -1409,12 +1774,17 @@ LiteOS.ready((OS) => {
     return false;
   }
 
-  // ------------------------------------------------------------------ links to the web
+  /*
+  |--------------------------------------------------------------------------
+  | Links to the web
+  |--------------------------------------------------------------------------
+  */
+  /** A link to a place in this PDF is left to pdf.js, which goes there. */
   container.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
     if (!a) return;
     const raw = a.getAttribute('href') || '';
-    if (raw.startsWith('#')) return; // a place in this PDF: pdf.js goes there
+    if (raw.startsWith('#')) return;
     const href = a.href || raw;
     if (href.startsWith(DRIVE_BASE)) { e.preventDefault(); e.stopPropagation(); openDriveLink(href); return; }
     if (/^https?:|^mailto:/i.test(href)) { e.preventDefault(); e.stopPropagation(); openExternal(href); }
@@ -1435,7 +1805,11 @@ LiteOS.ready((OS) => {
     if (ok) OS.open('browser', { url });
   }
 
-  // ------------------------------------------------------------------ find
+  /*
+  |--------------------------------------------------------------------------
+  | Find
+  |--------------------------------------------------------------------------
+  */
   let findOpen = false;
   const findOpts = { caseSensitive: false, entireWord: false };
   function showFind() {
@@ -1468,7 +1842,7 @@ LiteOS.ready((OS) => {
     const q = $('#findInput').value;
     const el = $('#findCount');
     if (!q) { el.textContent = ''; return; }
-    if (state === 1 || (m && m.total === 0)) { el.textContent = 'No matches'; $('#findInput').classList.add('none'); return; }
+    if (state === 1 || (m && m.total === 0)) { el.textContent = scanned ? 'No text: scanned' : 'No matches'; $('#findInput').classList.add('none'); return; }
     $('#findInput').classList.remove('none');
     if (m && m.total) el.textContent = (m.current || 0) + ' of ' + (m.total > 1000 ? '1,000+' : m.total);
   }
@@ -1492,16 +1866,25 @@ LiteOS.ready((OS) => {
     }
   });
 
-  // ------------------------------------------------------------------ printing
-  // Each page drawn as a picture at 150 dpi into a frame of its own, then the browser's print dialog for that frame.
+  /*
+  |--------------------------------------------------------------------------
+  | Printing
+  |--------------------------------------------------------------------------
+  |
+  | Each page drawn as a picture at 150 dpi into a frame of its own, then the browser's print dialog for that frame.
+  |
+  */
   let printing = false;
   let canPrint = true;
+  /**
+   * On a LiteLink device that allows printing, the PDF itself goes to LiteOS's print dialog and the device's
+   * printers.
+   */
   async function print() {
     if (!doc || printing) return;
     if (!canPrint) { OS.dialog.alert({ title: 'This PDF can’t be printed', message: 'Its author has turned printing off.' }); return; }
     printing = true;
     const d = doc;
-    // on a LiteLink device that allows printing, the PDF itself goes to LiteOS's print dialog and the device's printers
     if (await OS.canPrint()) {
       try { await OS.print(await d.getData(), { title: (current && current.name) || 'Document' }); }
       catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t print' }); }
@@ -1558,7 +1941,11 @@ LiteOS.ready((OS) => {
     $('#printBtn').disabled = !canPrint;
   }
 
-  // ------------------------------------------------------------------ properties
+  /*
+  |--------------------------------------------------------------------------
+  | Properties
+  |--------------------------------------------------------------------------
+  */
   async function properties() {
     if (!doc) return;
     let meta = {};
@@ -1595,7 +1982,11 @@ LiteOS.ready((OS) => {
     box.showModal();
   }
 
-  // ------------------------------------------------------------------ password
+  /*
+  |--------------------------------------------------------------------------
+  | Password
+  |--------------------------------------------------------------------------
+  */
   function passwordDialog(name, wrong) {
     return new Promise((resolve) => {
       const box = document.createElement('dialog');
@@ -1617,7 +2008,11 @@ LiteOS.ready((OS) => {
     });
   }
 
-  // ------------------------------------------------------------------ zoom flyout (a combo box as LiteOS's)
+  /*
+  |--------------------------------------------------------------------------
+  | Zoom flyout (a combo box as LiteOS's)
+  |--------------------------------------------------------------------------
+  */
   const zoomBtn = $('#zoomBtn');
   let fly = null;
   function closeAllPops() { if (fly) { fly.el.remove(); fly.btn.setAttribute('aria-expanded', 'false'); fly = null; } }
@@ -1660,7 +2055,11 @@ LiteOS.ready((OS) => {
   document.addEventListener('mousedown', (e) => { if (fly && !fly.el.contains(e.target) && !fly.btn.contains(e.target)) closeAllPops(); }, true);
   window.addEventListener('resize', closeAllPops);
 
-  // ------------------------------------------------------------------ the More menu and the top bar menus
+  /*
+  |--------------------------------------------------------------------------
+  | The More menu and the top bar menus
+  |--------------------------------------------------------------------------
+  */
   async function saveCopy() {
     if (!doc) return;
     const target = await OS.dialog.save({ title: 'Save a copy', defaultName: current ? current.name : 'Document.pdf', ext: 'pdf', startIn: '/Documents' });
@@ -1710,6 +2109,10 @@ LiteOS.ready((OS) => {
         { label: 'Forward', key: 'Alt+Right', icon: 'forward', action: () => travel(hist.fwd, hist.back) },
         { label: 'Presentation', key: 'F5', icon: 'pv-present', action: present },
         { label: 'Find…', key: 'Ctrl+F', icon: 'search', action: showFind },
+        'sep',
+        { label: 'Bookmark this page', key: 'Ctrl+D', icon: 'pv-bookmark', disabled: !doc, action: addBookmark },
+        { label: 'Page colour', icon: 'pv-colour', items: colourItems() },
+        { label: reader.on ? 'Stop reading aloud' : 'Read aloud', key: 'Ctrl+Shift+U', icon: 'pv-read', disabled: !speech || !doc, action: toggleReading },
       ] },
     ]);
   }
@@ -1738,10 +2141,15 @@ LiteOS.ready((OS) => {
     else if (a === 'more') moreMenu(b);
   });
 
-  // ------------------------------------------------------------------ keyboard
+  /*
+  |--------------------------------------------------------------------------
+  | Keyboard
+  |--------------------------------------------------------------------------
+  */
+  /** The Organise view has its own keys. */
   document.addEventListener('keydown', (e) => {
     const ctrl = e.ctrlKey || e.metaKey;
-    if (organizer && organizer.active) return; // the Organise view has its own keys
+    if (organizer && organizer.active) return;
     if (presenting) {
       const next = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key);
       const prev = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key);
@@ -1762,6 +2170,8 @@ LiteOS.ready((OS) => {
       if (!doc) return;
       if (k === 'f') { e.preventDefault(); showFind(); return; }
       if (k === 'p') { e.preventDefault(); print(); return; }
+      if (k === 'u' && e.shiftKey) { e.preventDefault(); toggleReading(); return; }
+      if (k === 'd' && !e.shiftKey) { e.preventDefault(); addBookmark(); return; }
       if (k === 's' && e.shiftKey) { e.preventDefault(); saveCopy(); return; }
       if (k === 's') { e.preventDefault(); save(); return; }
       if (k === 'g') { e.preventDefault(); $('#pageNo').focus(); return; }
@@ -1772,7 +2182,9 @@ LiteOS.ready((OS) => {
       if (k === '[') { e.preventDefault(); rotate(-90); return; }
       return;
     }
+    if (e.key === 'F6' && doc && !ctrl && !e.altKey) { e.preventDefault(); cycleAreas(e.shiftKey); return; }
     if (!doc || inField) return;
+    if (e.key === 'Escape' && reader.on && !findOpen && !activeTool) { e.preventDefault(); stopReading(); return; }
     if (e.key === 'F3') { e.preventDefault(); if (!findOpen) showFind(); else runFind('again', e.shiftKey); }
     else if (e.key === 'F4') { e.preventDefault(); toggleSide(); }
     else if (e.key === 'Escape' && findOpen) { e.preventDefault(); hideFind(); }
@@ -1780,7 +2192,494 @@ LiteOS.ready((OS) => {
     else if ((e.key === 'Home' || e.key === 'End') && !e.target.closest('.pv-side')) { e.preventDefault(); viewer.currentPageNumber = e.key === 'Home' ? 1 : doc.numPages; }
   });
 
-  // ------------------------------------------------------------------ the Organise view (organize.js)
+  /*
+  |--------------------------------------------------------------------------
+  | Damaged and scanned PDFs
+  |--------------------------------------------------------------------------
+  |
+  | pdf.js opens most damaged files by itself (a broken table of objects is rebuilt, a broken page drawn as far as it
+  | goes). One it refuses, such as a file cut short, is rebuilt here: every object that is whole is kept as it is, and
+  | a new page list, catalogue and table of objects are added after them, so the pages that survived open. The note
+  | over the pages says so; saving writes the mended copy.
+  |
+  | A PDF whose first pages have no text at all is taken as scanned (pictures of its pages): the note says the text
+  | can't be selected, found or read aloud. In a document with some scanned pages, such a page says so at its top.
+  */
+  let scanned = false;
+  const MAX_REPAIR = 100 * 1024 * 1024;
+  async function repairCopy(source) {
+    try {
+      let bytes = source.data;
+      if (!bytes && source.url) {
+        const r = await fetch(source.url, { credentials: 'same-origin', cache: 'no-store' });
+        if (!r.ok) return null;
+        const len = +r.headers.get('content-length') || 0;
+        if (len > MAX_REPAIR) return null;
+        bytes = new Uint8Array(await r.arrayBuffer());
+      }
+      return bytes && bytes.length <= MAX_REPAIR ? repairPdf(bytes) : null;
+    } catch (e) { return null; }
+  }
+  /**
+   * The whole objects of a damaged PDF with a new page list, catalogue and table after them. -> { bytes, pages } or
+   * null. An object cut short is left out.
+   */
+  function repairPdf(bytes) {
+    const s = new TextDecoder('latin1').decode(bytes);
+    const re = /(\d+)\s+(\d+)\s+obj\b/g;
+    const found = [];
+    let m;
+    while ((m = re.exec(s))) found.push({ num: +m[1], gen: +m[2], off: m.index, after: re.lastIndex });
+    const objs = new Map();
+    found.forEach((o, i) => {
+      const end = s.indexOf('endobj', o.after);
+      const next = i + 1 < found.length ? found[i + 1].off : s.length;
+      if (end < 0 || end > next) return;
+      const head = s.slice(o.after, Math.min(end, (s.indexOf('stream', o.after) + 1 || end + 1) - 1));
+      objs.set(o.num, { off: o.off, gen: o.gen, page: /\/Type\s*\/Page(?![a-zA-Z])/.test(head) });
+    });
+    const pages = [...objs.entries()].filter(([, o]) => o.page).sort((a, b) => a[1].off - b[1].off).map(([n]) => n);
+    if (!pages.length) return null;
+    const max = Math.max(...objs.keys());
+    const pagesNum = max + 1, catNum = max + 2;
+    let tail = '\n';
+    const extra = new Map();
+    extra.set(pagesNum, bytes.length + tail.length);
+    tail += pagesNum + ' 0 obj\n<< /Type /Pages /Kids [' + pages.map((n) => n + ' 0 R').join(' ') + '] /Count ' + pages.length + ' >>\nendobj\n';
+    extra.set(catNum, bytes.length + tail.length);
+    tail += catNum + ' 0 obj\n<< /Type /Catalog /Pages ' + pagesNum + ' 0 R >>\nendobj\n';
+    const xrefAt = bytes.length + tail.length;
+    tail += 'xref\n0 ' + (catNum + 1) + '\n0000000000 65535 f \n';
+    for (let n = 1; n <= catNum; n++) {
+      const o = objs.get(n);
+      const off = o ? o.off : extra.get(n);
+      tail += off != null ? String(off).padStart(10, '0') + ' ' + String(o ? o.gen : 0).padStart(5, '0') + ' n \n' : '0000000000 65535 f \n';
+    }
+    tail += 'trailer\n<< /Size ' + (catNum + 1) + ' /Root ' + catNum + ' 0 R >>\nstartxref\n' + xrefAt + '\n%%EOF\n';
+    const add = new TextEncoder().encode(tail);
+    const out = new Uint8Array(bytes.length + add.length);
+    out.set(bytes, 0);
+    out.set(add, bytes.length);
+    return { bytes: out, pages: pages.length };
+  }
+  /** The note over the pages: a line of text and a close button. */
+  function showNote(text) {
+    let el = $('#pvNote');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pvNote';
+      el.className = 'pv-notice';
+      el.setAttribute('role', 'status');
+      el.innerHTML = '<span class="pv-notice-ico" aria-hidden="true">' + ico('info', 16) + '</span><span class="pv-notice-text"></span>' +
+        '<button type="button" class="icon-btn" aria-label="Close the note" title="Close">' + ico('pv-x', 14) + '</button>';
+      el.querySelector('button').addEventListener('click', hideNote);
+      $('#stage').appendChild(el);
+    }
+    $('.pv-notice-text', el).textContent = text;
+    el.hidden = false;
+  }
+  function hideNote() { const el = $('#pvNote'); if (el) el.hidden = true; }
+  async function docNotes(file) {
+    const d = doc;
+    const said = [];
+    if (file.repaired) said.push('This PDF is damaged. ' + (file.repaired === 1 ? 'One page' : file.repaired + ' pages') + ' could be read; parts of it may be missing. Saving keeps the mended copy.');
+    try {
+      let chars = 0;
+      const n = Math.min(3, d.numPages);
+      for (let i = 1; i <= n && !chars; i++) {
+        const tc = await (await d.getPage(i)).getTextContent();
+        chars += tc.items.reduce((a, it) => a + String(it.str || '').trim().length, 0);
+      }
+      if (d !== doc) return;
+      scanned = !chars && n > 0;
+    } catch (e) { scanned = false; }
+    if (scanned) said.push('This PDF looks scanned: its pages are pictures, so their text can’t be selected, found or read aloud.');
+    if (said.length) showNote(said.join(' ')); else hideNote();
+    if (scanned) document.querySelectorAll('.pv-pagenote').forEach((x) => x.remove());
+  }
+  /** In a document that isn't wholly scanned, a page with pictures but no text says so at its top. */
+  function pageNote(pv) {
+    if (!pv || !pv.div || scanned || !doc) return;
+    const tl = pv.textLayer && pv.textLayer.div;
+    const old = pv.div.querySelector('.pv-pagenote');
+    const empty = tl && !tl.textContent.trim();
+    const pictures = pv.imageCoordinates && pv.imageCoordinates.length;
+    if (empty && pictures) {
+      if (!old) {
+        const n = document.createElement('div');
+        n.className = 'pv-pagenote';
+        n.textContent = 'Scanned page: no text to select or find';
+        pv.div.appendChild(n);
+      }
+    } else if (old) old.remove();
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | Reading colours
+  |--------------------------------------------------------------------------
+  |
+  | Original, Dark or Sepia, for every PDF (kept in state.json). Each page drawn gets a tint layer over its canvas:
+  | Dark inverts what is under it (white paper to dark grey, black text to light), Sepia multiplies a paper colour
+  | over it. The tint is left out where pdf.js says the pictures are (imageCoordinates): it is made of rectangles
+  | around them (a backdrop filter can't have holes), so pictures keep their own colours (a rotated view tints them
+  | too). With LiteOS's dark high contrast on, Original pages are white on black.
+  | Nothing is drawn again: the tint is the compositor's work.
+  */
+  const READINGS = ['original', 'dark', 'sepia'];
+  function readingNow() {
+    if (store.reading !== 'original') return store.reading;
+    return document.documentElement.dataset.contrast === 'dark' ? 'contrast' : 'original';
+  }
+  function tintPage(pv) {
+    const wrap = pv && pv.div && pv.div.querySelector('.canvasWrapper');
+    if (!wrap) return;
+    let t = wrap.querySelector('.pv-tint');
+    if (readingNow() === 'original') { if (t) t.remove(); return; }
+    if (!t) { t = document.createElement('div'); t.className = 'pv-tint'; t.setAttribute('aria-hidden', 'true'); wrap.appendChild(t); }
+    const c = !(viewer.pagesRotation || 0) ? pv.imageCoordinates : null;
+    /** The pictures' boxes, in % of the page (each given by three corners). */
+    const boxes = [];
+    if (c) {
+      for (let i = 0; i + 5 < c.length; i += 6) {
+        const xs = [c[i], c[i + 2], c[i + 4], c[i + 2] + c[i + 4] - c[i]];
+        const ys = [c[i + 1], c[i + 3], c[i + 5], c[i + 3] + c[i + 5] - c[i + 1]];
+        const b = [Math.max(0, Math.min(...xs)) * 100, Math.max(0, Math.min(...ys)) * 100, Math.min(1, Math.max(...xs)) * 100, Math.min(1, Math.max(...ys)) * 100];
+        if (b[2] - b[0] >= 1 && b[3] - b[1] >= 1 && !(b[2] - b[0] > 99 && b[3] - b[1] > 99)) boxes.push(b);
+      }
+    }
+    /** The page cut into bands at the pictures' edges; in each band, what the pictures don't cover. */
+    const cuts = [...new Set([0, 100].concat(...boxes.map((b) => [b[1], b[3]])))].sort((a, b) => a - b);
+    const pieces = [];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const y1 = cuts[k], y2 = cuts[k + 1];
+      if (y2 - y1 < 0.01) continue;
+      const covered = boxes.filter((b) => b[1] <= y1 && b[3] >= y2).map((b) => [b[0], b[2]]).sort((a, b) => a[0] - b[0]);
+      let x = 0;
+      covered.forEach(([a, b]) => { if (a > x) pieces.push([x, y1, a, y2]); x = Math.max(x, b); });
+      if (x < 100) pieces.push([x, y1, 100, y2]);
+    }
+    const html = pieces.map(([x1, y1, x2, y2]) => '<i style="left:' + x1.toFixed(3) + '%;top:' + y1.toFixed(3) + '%;width:' + (x2 - x1).toFixed(3) + '%;height:' + (y2 - y1).toFixed(3) + '%"></i>').join('');
+    if (t.dataset.pieces !== html) { t.innerHTML = html; t.dataset.pieces = html; }
+  }
+  function applyColours() {
+    container.dataset.reading = readingNow();
+    if (!viewer || !doc) return;
+    for (let i = 0; i < viewer.pagesCount; i++) tintPage(viewer.getPageView(i));
+  }
+  function setReading(c) {
+    if (store.reading === c || !READINGS.includes(c)) return;
+    store.reading = c;
+    saveStoreSoon();
+    applyColours();
+    setMenus();
+  }
+  function colourItems() {
+    return [['original', 'Original'], ['dark', 'Dark'], ['sepia', 'Sepia']].map(([id, label]) => ({ label, checked: store.reading === id, action: () => setReading(id) }));
+  }
+  OS.onSettings(() => setTimeout(applyColours, 0));
+
+  /*
+  |--------------------------------------------------------------------------
+  | Read aloud
+  |--------------------------------------------------------------------------
+  |
+  | The page in view (or from the text picked) is read with the browser's own voices, a sentence at a time, then the
+  | next page, the view following. The sentence and the word being said are marked on the page (CSS highlights over
+  | the text layer; voices that don't say where they are mark the sentence only). A bar at the bottom of the pages
+  | has Pause, the voice, the speed and Stop; Ctrl+Shift+U starts and stops, Escape stops. Pages without text (scans)
+  | are passed over.
+  */
+  const speech = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function' ? window.speechSynthesis : null;
+  const marks = window.CSS && CSS.highlights && typeof window.Highlight === 'function' ? CSS.highlights : null;
+  const reader = { on: false, paused: false, page: 0, chunks: [], at: 0, map: [], token: 0, read: 0 };
+  const textWaits = new Map();
+  let readBar = null;
+
+  function voices() { return speech ? speech.getVoices() : []; }
+  function voiceNow() {
+    const all = voices();
+    const lang = (navigator.language || 'en').toLowerCase();
+    return all.find((v) => v.voiceURI === store.voice) || all.find((v) => v.default && v.lang.toLowerCase().startsWith(lang.slice(0, 2))) ||
+      all.find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2))) || all.find((v) => v.default) || all[0] || null;
+  }
+  /** A page's text from its text layer, with where each character sits: { text, map: [{ node, start }] }. */
+  async function pageText(n) {
+    let pv = viewer.getPageView(n - 1);
+    /** pdf.js adds .endOfContent once a page's text layer is done (a page without text has nothing else in it). */
+    const ready = () => pv && pv.textLayer && pv.textLayer.div && pv.textLayer.div.isConnected && !!pv.textLayer.div.querySelector('.endOfContent');
+    if (!ready()) {
+      if (viewer.currentPageNumber !== n) viewer.currentPageNumber = n;
+      await new Promise((res) => { textWaits.set(n, res); setTimeout(res, 4000); });
+      textWaits.delete(n);
+      pv = viewer.getPageView(n - 1);
+    }
+    let text = '';
+    const map = [];
+    if (pv && pv.textLayer && pv.textLayer.div) {
+      /** pdf.js ends each line with a <br>: a short line with no stop at its end (a heading) is its own sentence. */
+      const walk = document.createTreeWalker(pv.textLayer.div, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let lineStart = 0;
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (node.nodeType === 1) {
+          if (node.tagName === 'BR' && text.length > lineStart) {
+            const line = text.slice(lineStart).trim();
+            text += line.length < 70 && !/[.!?:;,\u3002]$/.test(line) ? '. ' : ' ';
+            lineStart = text.length;
+          }
+          continue;
+        }
+        const t = node.nodeValue;
+        if (!t) continue;
+        if (text && !/\s$/.test(text) && !/^\s/.test(t)) text += ' ';
+        map.push({ node, start: text.length });
+        text += t;
+      }
+    }
+    return { text, map };
+  }
+  /** Sentences, none longer than about 240 characters (long utterances are cut short in some browsers). */
+  function sentences(text, from) {
+    const out = [];
+    const re = /[^.!?\u3002]+[.!?\u3002]*["')\]]*\s*/g;
+    let m;
+    while ((m = re.exec(text))) {
+      let start = m.index;
+      const end = m.index + m[0].length;
+      if (end <= from) continue;
+      start = Math.max(start, from);
+      while (end - start > 240) {
+        const cut = text.lastIndexOf(' ', start + 240);
+        const at = cut > start + 40 ? cut + 1 : start + 240;
+        out.push({ start, end: at, text: text.slice(start, at) });
+        start = at;
+      }
+      if (text.slice(start, end).trim()) out.push({ start, end, text: text.slice(start, end) });
+    }
+    return out;
+  }
+  /** A range over the page's text from one character to another. */
+  function rangeOf(a, b) {
+    const map = reader.map;
+    const find = (pos) => { let i = map.length - 1; while (i > 0 && map[i].start > pos) i--; return map[i]; };
+    const s = find(a), e = find(Math.max(a, b - 1));
+    if (!s || !e || !s.node.isConnected || !e.node.isConnected) return null;
+    const r = document.createRange();
+    try {
+      r.setStart(s.node, Math.min(s.node.nodeValue.length, Math.max(0, a - s.start)));
+      r.setEnd(e.node, Math.min(e.node.nodeValue.length, Math.max(0, b - e.start)));
+    } catch (err) { return null; }
+    return r;
+  }
+  function mark(name, a, b, follow) {
+    if (!marks) return;
+    const r = rangeOf(a, b);
+    if (!r) { marks.delete(name); return; }
+    marks.set(name, new Highlight(r));
+    if (follow) {
+      const box = r.getBoundingClientRect();
+      const view = container.getBoundingClientRect();
+      if (box.top < view.top + 40 || box.bottom > view.bottom - 70) container.scrollTop += box.top - view.top - view.height / 3;
+    }
+  }
+  function unmark() { if (marks) { marks.delete('pv-read-sentence'); marks.delete('pv-read-word'); } }
+
+  /** The page (and place in it) to start from: the text picked, else the page in view. */
+  function startPlace() {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount && !sel.isCollapsed) {
+      const node = sel.getRangeAt(0).startContainer;
+      const pageEl = node.parentElement && node.parentElement.closest('.page[data-page-number]');
+      if (pageEl && node.parentElement.closest('.textLayer')) return { page: +pageEl.dataset.pageNumber, node, offset: sel.getRangeAt(0).startOffset };
+    }
+    return { page: viewer.currentPageNumber, node: null, offset: 0 };
+  }
+  async function startReading() {
+    if (!speech || !doc || !viewer) return;
+    speech.cancel();
+    const place = startPlace();
+    reader.on = true;
+    reader.paused = false;
+    reader.read = 0;
+    reader.token++;
+    showReadBar();
+    setMenus();
+    await readPage(place.page, place);
+  }
+  async function readPage(n, place) {
+    const tok = reader.token;
+    for (; n <= doc.numPages; n++) {
+      if (!reader.on || tok !== reader.token) return;
+      reader.page = n;
+      const { text, map } = await pageText(n);
+      if (!reader.on || tok !== reader.token) return;
+      reader.map = map;
+      let from = 0;
+      if (place && place.node) { const hit = map.find((m) => m.node === place.node); if (hit) from = hit.start + place.offset; }
+      place = null;
+      reader.chunks = sentences(text, from);
+      if (!reader.chunks.length) continue;
+      if (viewer.currentPageNumber !== n) viewer.currentPageNumber = n;
+      paintReadBar();
+      speakChunk(0, tok);
+      return;
+    }
+    const none = !reader.read;
+    stopReading();
+    if (none) OS.notify('There’s no text to read on these pages. A scanned PDF holds pictures of its pages, not their text.', { title: 'Nothing to read' });
+  }
+  function speakChunk(i, tok) {
+    if (!reader.on || tok !== reader.token) return;
+    const c = reader.chunks[i];
+    if (!c) { readPage(reader.page + 1); return; }
+    reader.at = i;
+    const u = new SpeechSynthesisUtterance(c.text);
+    const v = voiceNow();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = store.rate || 1;
+    u.onstart = () => { if (tok !== reader.token) return; reader.read++; mark('pv-read-sentence', c.start, c.end, true); if (marks) marks.delete('pv-read-word'); };
+    u.onboundary = (e) => {
+      if (tok !== reader.token || e.name !== 'word') return;
+      const s = c.start + e.charIndex;
+      const len = e.charLength || ((/^\S+/.exec(c.text.slice(e.charIndex)) || [''])[0].length);
+      if (len) mark('pv-read-word', s, s + len, false);
+    };
+    u.onend = () => { if (tok === reader.token && reader.on) speakChunk(i + 1, tok); };
+    u.onerror = (e) => {
+      if (tok !== reader.token || e.error === 'interrupted' || e.error === 'canceled') return;
+      stopReading();
+      OS.notify('The browser couldn’t read the text aloud' + (e.error ? ' (' + e.error + ')' : '') + '.', { type: 'error', title: 'Read aloud stopped' });
+    };
+    speech.speak(u);
+  }
+  function pauseReading() {
+    if (!reader.on) return;
+    if (reader.paused) { speech.resume(); reader.paused = false; } else { speech.pause(); reader.paused = true; }
+    paintReadBar();
+  }
+  function stopReading(quiet) {
+    if (!reader.on && !readBar) return;
+    reader.on = false;
+    reader.paused = false;
+    reader.token++;
+    if (speech) speech.cancel();
+    unmark();
+    if (readBar) readBar.hidden = true;
+    if (!quiet) { setMenus(); container.focus({ preventScroll: true }); }
+  }
+  function toggleReading() { if (reader.on) stopReading(); else startReading(); }
+  /** After a change of voice or speed, the sentence being read starts again with it. */
+  function restartSentence() {
+    if (!reader.on) return;
+    reader.token++;
+    const tok = reader.token;
+    speech.cancel();
+    reader.paused = false;
+    setTimeout(() => speakChunk(reader.at, tok), 60);
+    paintReadBar();
+  }
+  function showReadBar() {
+    if (!readBar) {
+      readBar = document.createElement('div');
+      readBar.className = 'pv-read';
+      readBar.setAttribute('role', 'toolbar');
+      readBar.setAttribute('aria-label', 'Read aloud');
+      readBar.innerHTML = '<span class="pv-read-ico" aria-hidden="true">' + ico('pv-read', 16) + '</span>' +
+        '<button type="button" class="icon-btn" data-read="pause"></button>' +
+        '<button type="button" class="combo pv-read-voice" data-read="voice" aria-haspopup="menu"><span></span></button>' +
+        '<button type="button" class="combo pv-read-rate" data-read="rate" aria-haspopup="menu" aria-label="Speed"><span></span></button>' +
+        '<span class="pv-read-page" aria-live="off"></span>' +
+        '<button type="button" class="icon-btn" data-read="stop" title="Stop (Esc)" aria-label="Stop reading">' + ico('pv-x', 15) + '</button>';
+      $('#stage').appendChild(readBar);
+      readBar.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-read]');
+        if (!b) return;
+        const r = b.getBoundingClientRect();
+        if (b.dataset.read === 'pause') pauseReading();
+        else if (b.dataset.read === 'stop') stopReading();
+        else if (b.dataset.read === 'rate') {
+          OS.menu(RATES.map((x) => ({ label: x + '×', checked: store.rate === x, action: () => { store.rate = x; saveStoreSoon(); restartSentence(); } })), { x: r.left, y: r.top - 8 - RATES.length * 34 });
+        } else if (b.dataset.read === 'voice') {
+          const all = voices();
+          const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+          const sorted = all.slice().sort((x, y) => (y.lang.toLowerCase().startsWith(lang) - x.lang.toLowerCase().startsWith(lang)) || x.name.localeCompare(y.name));
+          const now = voiceNow();
+          OS.menu(sorted.slice(0, 30).map((v) => ({ label: v.name + ' (' + v.lang + ')', checked: now && v.voiceURI === now.voiceURI, action: () => { store.voice = v.voiceURI; saveStoreSoon(); restartSentence(); } })), { x: r.left, y: Math.max(8, r.top - 8 - Math.min(30, sorted.length) * 34) });
+        }
+      });
+    }
+    readBar.hidden = false;
+    paintReadBar();
+    $('[data-read="pause"]', readBar).focus({ preventScroll: true });
+  }
+  function paintReadBar() {
+    if (!readBar) return;
+    const p = $('[data-read="pause"]', readBar);
+    p.innerHTML = ico(reader.paused ? 'pv-play' : 'pv-pause', 16);
+    p.title = reader.paused ? 'Go on' : 'Pause';
+    p.setAttribute('aria-label', reader.paused ? 'Go on reading' : 'Pause reading');
+    const v = voiceNow();
+    $('[data-read="voice"] span', readBar).textContent = v ? v.name.replace(/^(Microsoft|Google)\s+/, '').replace(/\s+-\s+.*$/, '') : 'Voice';
+    $('[data-read="voice"]', readBar).setAttribute('aria-label', 'Voice: ' + (v ? v.name : 'default'));
+    $('[data-read="rate"] span', readBar).textContent = (store.rate || 1) + '×';
+    $('.pv-read-page', readBar).textContent = reader.page ? 'Page ' + reader.page + ' of ' + doc.numPages : '';
+  }
+  if (speech) speech.addEventListener && speech.addEventListener('voiceschanged', () => paintReadBar());
+  /** The toolbar's Read aloud button, beside Find. */
+  (function readButton() {
+    if (!speech) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-btn pv-tb';
+    b.id = 'readBtn';
+    b.title = 'Read aloud (Ctrl+Shift+U)';
+    b.setAttribute('aria-label', 'Read aloud');
+    b.innerHTML = ico('pv-read');
+    $('#findBtn').before(b);
+    b.addEventListener('click', toggleReading);
+  })();
+
+  /*
+  |--------------------------------------------------------------------------
+  | Screen readers and the keyboard
+  |--------------------------------------------------------------------------
+  |
+  | Each page is a landmark named "Page 3 of 12" (its label too when the PDF has its own, such as iv); a tagged PDF's
+  | structure is given to screen readers by pdf.js over the text layer. F6 and Shift+F6 move between the toolbar, the
+  | side pane and the pages.
+  */
+  /** pdf.js names a page "Page 3" through its translations; ours says how many there are, and the PDF's own label. */
+  function labelPage(pv, i) {
+    if (!pv || !pv.div || !doc) return;
+    const labels = viewer._pageLabels || null;
+    const own = labels && labels[i] && labels[i] !== String(i + 1) ? ' (' + labels[i] + ')' : '';
+    pv.div.removeAttribute('data-l10n-id');
+    pv.div.removeAttribute('data-l10n-args');
+    pv.div.setAttribute('role', 'region');
+    pv.div.setAttribute('aria-label', 'Page ' + (i + 1) + own + ' of ' + doc.numPages);
+  }
+  function landmarks() {
+    if (!viewer || !doc) return;
+    for (let i = 0; i < viewer.pagesCount; i++) labelPage(viewer.getPageView(i), i);
+  }
+  function cycleAreas(back) {
+    const areas = [
+      $('#toolbar').querySelector('button:not([disabled]):not([hidden])'),
+      !$('#side').hidden && getComputedStyle($('#side')).display !== 'none' ? ($('#side').querySelector('[role="tab"][aria-selected="true"]') || $('#side').querySelector('button')) : null,
+      container,
+      findOpen ? $('#findInput') : null,
+      readBar && !readBar.hidden ? $('[data-read="pause"]', readBar) : null,
+    ].filter(Boolean);
+    const at = areas.findIndex((el) => el === document.activeElement || el.contains(document.activeElement) || (el.parentElement && el.parentElement.contains(document.activeElement) && el !== container));
+    const next = areas[(Math.max(0, at) + (back ? areas.length - 1 : 1)) % areas.length];
+    if (next) next.focus();
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | The Organise view (organize.js)
+  |--------------------------------------------------------------------------
+  */
   const organizer = window.PVOrganize({
     OS, U, esc, ico, $, PDFJS,
     get lib() { return lib; },
@@ -1792,7 +2691,11 @@ LiteOS.ready((OS) => {
   });
   document.querySelectorAll('#organize [data-ico]').forEach((el) => { el.outerHTML = ico(el.dataset.ico); });
 
-  // ------------------------------------------------------------------ start
+  /*
+  |--------------------------------------------------------------------------
+  | Start
+  |--------------------------------------------------------------------------
+  */
   OS.win.keepState(() => (current && current.path ? { path: current.path } : null));
   window.addEventListener('beforeunload', () => { if (dirty) saveStore(); });
   setMenus();
