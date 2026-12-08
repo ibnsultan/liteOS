@@ -9,7 +9,7 @@
 |
 | Settings that act on the device itself (screen, sound, power, Bluetooth, network, keyboard layout, time zone, USB
 | drives, device information) go through LiteLink's device bridge, window.LiteLink, which exists only when LiteOS
-| runs on a LiteLink thin client (docs: LiteLink-OS docs/litelink-web-api.md). Everywhere else those rows are shown
+| runs on a LiteLink thin client (see docs/apps/development/litelink.md). Everywhere else those rows are shown
 | greyed out with the reason, and nothing calls the bridge.
 |
 */
@@ -1038,7 +1038,7 @@ LiteOS.ready((OS) => {
   | Dialogs
   |--------------------------------------------------------------------------
   */
-  /** A form dialog in the system style (docs/ui-dialogs.md): <dialog class="dlg">, Escape cancels, focus returns. */
+  /** A form dialog in the system style: <dialog class="dlg">, Escape cancels, focus returns. */
   function dialog(title, bodyHtml, okLabel, onOk, danger) {
     const d = $('#dlg');
     const prev = document.activeElement;
@@ -1233,29 +1233,12 @@ LiteOS.ready((OS) => {
     } catch (e) { if (dlg.el.open) $('.err', dlg.el).textContent = e.message; }
   }
 
-  /**
-   * A test page: a one-page PDF made here (LiteOS's name, the printer's, the time), sent to the printer as it is. The
-   * PDF text is plain ASCII, with \ ( ) escaped.
-   */
-  function testPagePdf(printerName) {
-    const asc = (t) => String(t).replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => '\\' + c);
-    const lines = [['LiteOS test page', 24, 760], ['Printer: ' + printerName, 13, 720], ['Printed from LiteOS on ' + new Date().toLocaleString(), 13, 700],
-      ['If you can read this, the printer works.', 13, 660]];
-    const text = 'BT ' + lines.map(([t, size, y]) => '/F1 ' + size + ' Tf 1 0 0 1 72 ' + y + ' Tm (' + asc(t) + ') Tj').join(' ') + ' ET' +
-      ' 0.18 0.44 0.84 RG 2 w 72 640 m 523 640 l S';
-    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', '<< /Length ' + text.length + ' >>\nstream\n' + text + '\nendstream'];
-    let out = '%PDF-1.4\n';
-    const at = objs.map((o, i) => { const off = out.length; out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return off; });
-    const xref = out.length;
-    out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
-      'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
-    return new Blob([out], { type: 'application/pdf' });
-  }
+  /** The test page (testpage.js): a one-page PDF of colour, detail, alignment and size checks, sent as it is. */
   async function printTestPage(p) {
     try {
-      await LL.print.print(p.id, testPagePdf(p.name), { title: 'Test page' }).done;
+      const u = OS.user || {};
+      const pdf = await window.LOS_testPage({ printer: p.name, account: (u.name || u.username || 'Guest') + ' on LiteOS' });
+      await LL.print.print(p.id, pdf, { title: 'Test page' }).done;
       OS.notify('A test page was sent to ' + p.name + '.', { type: 'success', title: 'Test page' });
     } catch (e) { if (!e.cancelled) OS.notify(e.message, { type: 'error', title: 'Couldn’t print a test page' }); }
   }
