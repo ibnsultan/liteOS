@@ -194,6 +194,25 @@ class WebTest extends TestCase
         $this->assertArrayNotHasKey('file', $check('https://site.example.com/'));
     }
 
+    public function test_the_frame_check_passes_a_json_documents_text_to_the_viewer(): void
+    {
+        WebClient::fake([
+            'api.example.com/big' => [200, ['Content-Type' => 'application/json'], '['.str_repeat('1,', 600000).'1]'],
+            'api.example.com/latin' => [200, ['Content-Type' => 'application/json'], "{\"a\":\"\xE9\"}"],
+            'api.example.com/export' => [200, ['Content-Type' => 'application/json', 'Content-Disposition' => 'attachment; filename="export.json"'], '{}'],
+            'api.example.com/*' => [404, ['Content-Type' => 'application/problem+json; charset=utf-8', 'X-Frame-Options' => 'DENY'], "\u{FEFF}{\"id\":12345678901234567890}"],
+        ]);
+
+        $check = fn (string $url) => $this->getJson('/os/net/framecheck?url='.urlencode($url))->assertOk()->json('result');
+
+        $this->assertSame(['blocked' => true, 'reason' => 'xfo', 'checked' => true, 'json' => '{"id":12345678901234567890}'], $check('https://api.example.com/item'));
+        $this->assertSame(['blocked' => false, 'checked' => true], $check('https://api.example.com/big'));
+        $this->assertSame(['blocked' => false, 'checked' => true], $check('https://api.example.com/latin'));
+        $result = $check('https://api.example.com/export');
+        $this->assertArrayNotHasKey('json', $result);
+        $this->assertSame(['name' => 'export.json', 'type' => 'application/json', 'size' => -1, 'attachment' => true], $result['file']);
+    }
+
     public function test_a_download_can_be_saved_under_the_name_picked_in_the_save_dialog(): void
     {
         WebClient::fake(['cdn.example.com/*' => [200, ['Content-Type' => 'video/webm'], 'WEBM']]);

@@ -2355,6 +2355,22 @@
         return existing;
       }
     }
+    /**
+     * args.newTab: an app with several windows that takes new arguments itself (the Browser) gets them in its window
+     * that was in front last, as a desktop browser opens a link from another app in a new tab; a new window only when
+     * none is open.
+     */
+    if (args.newTab && !app.single) {
+      const open = [...wins.values()].filter((x) => x.app.id === appId && typeof x.onArgs === 'function');
+      if (open.length) {
+        const last = open.sort((p, q) => (+q.el.style.zIndex || 0) - (+p.el.style.zIndex || 0))[0];
+        const given = Object.assign({}, args);
+        delete given.newTab;
+        try { last.onArgs(given); } catch (err) { console.error(err); }
+        restore(last);
+        return last;
+      }
+    }
     const id = 'w' + (++winSeq);
     const a = workArea();
     const count = wins.size;

@@ -16,6 +16,16 @@
 .menu-item img.sysico { width: 16px; height: 16px; object-fit: contain; }
 .menu-item:disabled img.sysico, .menu-item:disabled .mi-img { opacity: .45; }
 
+/* A row of small buttons at the right (menu.js controls), such as Zoom: − 100% + | full screen */
+.menu-item.menu-row, .menu-item.menu-row:hover { cursor: default; background: transparent; color: var(--text); }
+.menu-row .mi-ctls { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.menu-row .mi-ctl { width: 28px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
+.menu-row .mi-ctl:hover, .menu-row .mi-ctl:focus-visible { background: var(--hover, rgba(127,127,127,.12)); outline: none; }
+.menu-row .mi-ctl:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); }
+.menu-row .mi-ctl:disabled { opacity: .4; cursor: default; background: transparent; }
+.menu-row .mi-ctl-text { min-width: 46px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.menu-row .mi-ctl-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--line-strong); }
+
 /* Menus fade in from the side they open on, and fade away when they close (menu.js) */
 .menu { animation: menuIn .14s cubic-bezier(.2, .9, .25, 1) both; transform-origin: 50% 0; }
 .menu.up { transform-origin: 50% 100%; animation-name: menuInUp; }
