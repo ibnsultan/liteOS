@@ -1,27 +1,23 @@
-/*
-|--------------------------------------------------------------------------
-| LiteOS Settings
-|--------------------------------------------------------------------------
-|
-| Laid out like Windows 11 Settings: a navigation pane (your account, Find a setting, the sections), a Home page of
-| cards, and pages made of setting rows that open subpages (System › Display). Page ids are paths: "system",
-| "system/display".
-|
-| Settings that act on the device itself (screen, sound, power, Bluetooth, network, keyboard layout, time zone, USB
-| drives, device information) go through LiteLink's device bridge, window.LiteLink, which exists only when LiteOS
-| runs on a LiteLink thin client (see docs/apps/development/litelink.md). Everywhere else those rows are shown
-| greyed out with the reason, and nothing calls the bridge.
-|
-*/
+/**
+ * Settings
+ *
+ * Laid out like Windows 11 Settings: a navigation pane (your account, Find a setting, the sections), a Home page of
+ * cards, and pages made of setting rows that open subpages (System › Display). Page ids are paths: "system",
+ * "system/display".
+ *
+ * Settings that act on the device itself (screen, sound, power, Bluetooth, network, keyboard layout, time zone, USB
+ * drives, device information) go through LiteLink's device bridge, window.LiteLink, which exists only when LiteOS
+ * runs on a LiteLink thin client (see docs/apps/development/litelink.md). Everywhere else those rows are shown
+ * greyed out with the reason, and nothing calls the bridge.
+ */
 LiteOS.ready((OS) => {
   'use strict';
   const { util } = OS;
   const esc = util.escape;
   const $ = (s, el) => (el || document).querySelector(s);
-  /** Line glyphs: chevrons, search. */
   const G = (n, s) => OS.icon(n, s || 16);
-  /** System icons from the icon set. */
   const ico = (role, s) => window.LOS_sysIconImg(role, s || 20);
+
   /**
    * What this account may do (OS.user.can, from App\Support\Capabilities): pages and rows it can't use aren't shown,
    * and the server refuses them anyway. An older server without "can" means everything, as before.
@@ -35,16 +31,16 @@ LiteOS.ready((OS) => {
   const save = (changes) => OS.saveSettings(changes);
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
-  /*
-  |--------------------------------------------------------------------------
-  | The LiteLink Device Bridge
-  |--------------------------------------------------------------------------
-  */
-  /** window.LiteLink on a LiteLink device, null elsewhere (sdk.js). */
+  /**
+   * The LiteLink Device Bridge
+   *
+   * The device API, its capabilities and why a device setting can't be used.
+   */
   const LL = OS.device.api;
   const dev = { ready: !LL, caps: null, err: {} };
   const has = (area) => !!(dev.caps && dev.caps[area]);
   const NO_LITELINK = 'Available when LiteOS runs on a LiteLink device';
+
   /** Why a device setting can't be used here ('' when it can). */
   function why(area) {
     if (has(area)) return '';
@@ -58,13 +54,8 @@ LiteOS.ready((OS) => {
     })[area] || 'Not available on this device';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Pages
-  |--------------------------------------------------------------------------
-  */
   /**
-   * PAGE_LIST
+   * Pages
    *
    * [id, title, icon role, subtitle on its parent page]; a page's parent is its id up to the last "/".
    */
@@ -116,11 +107,13 @@ LiteOS.ready((OS) => {
     ['accessibility/keyboard', 'Keyboard', 'settings.keyboard', 'Focus outline, shortcuts'],
   ];
   const PAGES = Object.fromEntries(PAGE_LIST.map(([id, title, icon, sub]) => [id, { id, title, icon, sub }]));
+
   /** One paired Bluetooth device (the cog on Devices). Its title is the device's name (render); not searchable. */
   const BT_DEV = 'bluetooth/devices/device';
   PAGES[BT_DEV] = { id: BT_DEV, title: 'Device', icon: 'settings.bluetooth' };
   const parentOf = (id) => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : null);
   const NAV = ['home', 'system', 'bluetooth', 'network', 'personalisation', 'apps', 'accounts', 'time', 'accessibility'];
+
   /** Pages that need a capability; a page's subpages need it too (network covers network/wifi). */
   const NEEDS = { 'accounts/users': 'admin', 'system/usage': 'admin', network: 'settingsDevice', 'bluetooth/devices': 'settingsDevice', 'bluetooth/printers': 'settingsDevice',
     'time/typing': 'settingsDevice', 'bluetooth/usb': 'usb', 'apps/browser': 'web', 'system/storage': 'files' };
@@ -145,16 +138,18 @@ LiteOS.ready((OS) => {
   let page = startPage();
   const history = [];
   const openExp = new Set();
+
   /** Loaded per page: usage, trash, users, system; device: net, audio, bt, disp, input, time, info, drives, wifi. */
   const data = {};
+
   /** Bluetooth: the device the device page shows, the device whose Forget asks once more, the open Add dialog. */
   const bt = { mac: '', armed: '', add: null };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Building Blocks
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Building Blocks
+   *
+   * HTML helpers for rows, switches, combo boxes, sliders and the home hero.
+   */
   const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   const avatar = (u, size) => '<span class="avatar" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.38) + 'px;background:' + esc(u.color || '#2F6FD6') + '">' + esc(initials(u.name)) + '</span>';
   function wallCss(id) {
@@ -163,8 +158,11 @@ LiteOS.ready((OS) => {
     return w.css;
   }
 
-  /** One setting row. o: { icon, title, sub, ctl, go (a page id), act, off (why it can't be used), attrs, cls, dev (changes
-   *  the device itself: left out for accounts without settingsDevice) }. Returns '' for a row the account can't use. */
+  /**
+   * One setting row. o: { icon, title, sub, ctl, go (a page id), act, off (why it can't be used), attrs, cls, dev
+   * (changes the device itself: left out for accounts without settingsDevice) }. Returns '' for a row the account can't
+   * use.
+   */
   function row(o) {
     if ((o.go && !allowed(o.go)) || (!can('settingsDevice') && (o.dev || o.act === 'll-settings'))) return '';
     const link = !!(o.go || o.act);
@@ -179,9 +177,9 @@ LiteOS.ready((OS) => {
       (o.ctl != null && o.ctl !== '' ? '<span class="st-ctl">' + o.ctl + '</span>' : '') +
       (o.go ? '<span class="st-chev">' + G('forward', 16) + '</span>' : '') + '</' + tag + '>';
   }
-  /** A row that opens a page, with the page's own icon and subtitle. */
   const goRow = (id, extra) => row(Object.assign({ go: id, icon: PAGES[id].icon, title: PAGES[id].title, sub: PAGES[id].sub }, extra || {}));
   const rows = (...r) => '<div class="st-rows">' + r.join('') + '</div>';
+
   /**
    * Storage › for administrators: how much space new accounts get, and how much an archive may extract (Archives
    * unpacks in the browser; these limits stop zip bombs). System settings defaultQuotaMB, defaultLocalQuotaMB,
@@ -205,16 +203,21 @@ LiteOS.ready((OS) => {
         row({ icon: 'place.folder', title: 'Most files in an archive', sub: 'Files and folders together', ctl: num('archive', 'archiveMaxEntries', 'Most files and folders in an archive', '', 1) }));
   }
   const h = (t) => '<h2 class="st-h">' + t + '</h2>';
+
   /** Toggle with its On/Off label, as Windows shows it. */
   const sw = (on, attrs, label, dis) => '<span class="st-tog"><span>' + (on ? 'On' : 'Off') + '</span><button class="switch" role="switch" aria-checked="' + (on ? 'true' : 'false') + '"' + attrs + ' aria-label="' + esc(label) + '"' + (dis ? ' disabled' : '') + '></button></span>';
+
   /** A row with a toggle for one of the user's settings (invert: the toggle shows the opposite, "Animation effects"). */
   const tog = (key, title, sub, o) => {
     const v = !!st()[key];
     return row(Object.assign({ title, sub, ctl: sw((o && o.invert) ? !v : v, ' data-toggle="' + key + '"', title) }, o || {}));
   };
-  /** Combo box (Windows' drop-down): a button that opens a flyout of choices over itself (openCombo). attrs carries
-   *  data-set="key" (a user setting), data-dev="…" (a device setting) or data-name="field" (a form field, kept in a
-   *  hidden input of that name). */
+
+  /**
+   * Combo box (Windows' drop-down): a button that opens a flyout of choices over itself (openCombo). attrs carries
+   * data-set="key" (a user setting), data-dev="…" (a device setting) or data-name="field" (a form field, kept in a
+   * hidden input of that name).
+   */
   function sel(attrs, opts, val, dis) {
     const cur = opts.find(([v]) => String(v) === String(val)) || opts[0] || ['', ''];
     const name = /data-name="([^"]+)"/.exec(attrs);
@@ -224,6 +227,7 @@ LiteOS.ready((OS) => {
   }
   const choose = (key, title, sub, opts, o) => row(Object.assign({ title, sub, ctl: sel(' data-set="' + key + '" aria-label="' + esc(title) + '"', opts, st()[key]) }, o || {}));
   const slider = (attrs, min, max, val, label, dis) => '<span class="st-slide"><input type="range" class="st-range"' + attrs + ' min="' + min + '" max="' + max + '" value="' + val + '" aria-label="' + esc(label) + '"' + (dis ? ' disabled' : '') + '><span class="st-num">' + val + '</span></span>';
+
   /** Expander: a row that opens to show more rows under it. */
   function exp(id, o, body) {
     const open = openExp.has(id) && !o.off;
@@ -231,8 +235,10 @@ LiteOS.ready((OS) => {
       row(Object.assign({}, o, { act: null, go: null, attrs: ' data-exp="' + id + '" aria-expanded="' + open + '"' + (o.off ? ' disabled' : ''), cls: 'link exp-head', ctl: (o.ctl || '') + '<span class="st-chev st-down">' + G('down', 16) + '</span>' })).replace(/^<div/, '<button').replace(/<\/div>$/, '</button>') +
       (open ? '<div class="st-exp-body">' + body + '</div>' : '') + '</div>';
   }
+
   /** A row inside an expander. */
   const sub = (title, hint, ctl, off) => '<div class="st-sub' + (off ? ' off' : '') + '"><span class="st-tx"><b>' + title + '</b>' + (off || hint ? '<small>' + (off || hint) + '</small>' : '') + '</span>' + (ctl ? '<span class="st-ctl">' + ctl + '</span>' : '') + '</div>';
+
   /** Information bar at the top of a page. */
   const info = (text, btn) => '<div class="st-info">' + ico('status.info', 16) + '<span class="grow">' + text + '</span>' + (btn || '') + '</div>';
   const bridgeInfo = (areas) => (LL && dev.caps ? '' : areas.some((a) => !has(a)) && (!LL || dev.ready)
@@ -276,11 +282,11 @@ LiteOS.ready((OS) => {
     return '<span class="st-meter"><i style="width:' + pct.toFixed(1) + '%' + (pct > 90 ? ';background:var(--danger)' : '') + '"></i></span>';
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Page Views
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Page Views
+   *
+   * The Home page: recommended settings, device info, Bluetooth and themes.
+   */
   const views = {
     home() {
       const s = st();
@@ -321,11 +327,11 @@ LiteOS.ready((OS) => {
         '<div class="st-home"><div class="st-col">' + recommended + devInfo + '</div><div class="st-col">' + (device ? btCard : '') + theme + '</div></div>';
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | System
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * System
+     *
+     * Display, sound, notifications, power, storage, usage tracking and About.
+     */
     system() {
       return hero() + rows(goRow('system/display'), goRow('system/sound'), goRow('system/notifications'), goRow('system/power'), goRow('system/storage'), goRow('system/usage'), goRow('system/about'));
     },
@@ -413,7 +419,6 @@ LiteOS.ready((OS) => {
         (isAdmin() ? adminStorage() : '');
     },
 
-    /** Storage settings for everyone, on Storage for administrators: new accounts' space, and Archives' limits. */
     /** Usage tracking, for administrators (system settings usageTracking, usageKeepDays; App\Support\Usage). */
     'system/usage'() {
       const x = data.system;
@@ -462,11 +467,11 @@ LiteOS.ready((OS) => {
         rows(goRow('system/storage'), row({ icon: 'settings.system', title: 'LiteLink settings', sub: 'Device settings, behind the LiteLink admin password', act: 'll-settings', attrs: ' data-page="about"', off: why('session') }));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Bluetooth & devices
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Bluetooth & devices
+     *
+     * Bluetooth devices, a device's page, USB drives, printers and the mouse.
+     */
     bluetooth() {
       const off = why('bluetooth');
       const bt = data.bt;
@@ -563,11 +568,11 @@ LiteOS.ready((OS) => {
         h('Related settings') + rows(row({ go: 'accessibility/caret', icon: 'settings.keyboard', title: 'Text cursor', sub: 'Colour of the text cursor' }));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Network & internet
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Network & internet
+     *
+     * Network status, Wi-Fi networks, Ethernet and VPN connections.
+     */
     network() {
       const off = why('network');
       const n = data.net;
@@ -622,11 +627,11 @@ LiteOS.ready((OS) => {
         rows(row({ icon: 'settings.vpn', title: 'Manage VPN connections', sub: 'Turning a VPN on or off happens in LiteLink’s Settings', act: 'll-settings', attrs: ' data-page="network"', off: why('session') }));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Personalisation
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Personalisation
+     *
+     * Theme, background, colours, the taskbar's pinned apps and desktop icons.
+     */
     personalisation() {
       const s = st();
       const themes = [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Automatic']];
@@ -709,11 +714,11 @@ LiteOS.ready((OS) => {
           exp('desk-apps', { icon: 'settings.apps', title: 'Apps', sub: 'Shortcuts to your apps' }, apps.map((a) => item({ id: a.id, name: a.name, img: a.img })).join('')));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Apps
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Apps
+     *
+     * Installed apps, default apps for file types and the Browser's home page.
+     */
     apps() {
       return rows(goRow('apps/installed', { ctl: plural(window.LOS_APPS.length, 'app') }), goRow('apps/defaults'), goRow('apps/browser'));
     },
@@ -743,11 +748,11 @@ LiteOS.ready((OS) => {
         ctl: '<form data-form="homepage" class="st-inline"><input class="input" name="homepage" type="url" value="' + esc(st().homepage || '') + '" required aria-label="Home page"><button class="btn">Save</button></form>' }));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Accounts
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Accounts
+     *
+     * Your info, sign-in options and, for administrators, other accounts.
+     */
     accounts() {
       const u = OS.user;
       return '<div class="st-acct">' + avatar(u, 88) + '<span class="st-hero-tx"><b>' + esc(u.name) + '</b><span>' + esc(u.username) + '</span><span>' + roleName(u.role) + '</span></span></div>' +
@@ -788,7 +793,7 @@ LiteOS.ready((OS) => {
             ctl: x ? sw(!!x.guestEnabled, ' data-guest="guestEnabled"', 'Guest account') : '' }),
           x && x.guestEnabled ? row({ icon: 'app.browser', title: 'Web access for guests', sub: 'The Browser, downloads and web content in apps. Turn it off if this LiteOS can be reached from the internet.',
             ctl: sw(!!x.guestWeb, ' data-guest="guestWeb"', 'Web access for guests') }) : '',
-          x && x.guestEnabled ? row({ icon: 'settings.apps', title: 'Apps guests can open', sub: plural((Array.isArray(x.guestApps) ? x.guestApps : x.localApps || []).length, 'app'),
+          x && x.guestEnabled ? row({ icon: 'settings.apps', title: 'Apps guests can open', sub: plural((Array.isArray(x.guestApps) ? x.guestApps : x.localApps || []).filter((id) => !(x.disabledApps || []).includes(id)).length, 'app'),
             ctl: '<button class="btn" data-act="guest-apps">Choose</button>' }) : '') +
         h('Administrators') +
         rows(row({ icon: 'settings.privacy', title: 'Let administrators open other accounts’ files', sub: 'From Files (This PC › Users) and Terminal (cd ~name), read-only. Each opening is logged, and the owner is told the next time they sign in.',
@@ -800,11 +805,11 @@ LiteOS.ready((OS) => {
             : rows(row({ title: 'No other users yet', sub: 'Add an account so someone else can sign in to this computer.' })));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Time & language
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Time & language
+     *
+     * Date, time and time zone, the language and the keyboard layout.
+     */
     time() {
       const now = new Date();
       return '<div class="st-clock"><b data-clock>' + clock(now) + '</b><span>' + esc(now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</span></div>' +
@@ -843,11 +848,11 @@ LiteOS.ready((OS) => {
           row({ icon: 'settings.keyboard', title: 'More keyboard settings', sub: 'Keyboard layouts in LiteLink’s Settings', act: 'll-settings', attrs: ' data-page="keyboard"', off: why('session') }));
     },
 
-    /*
-    |--------------------------------------------------------------------------
-    | Accessibility
-    |--------------------------------------------------------------------------
-    */
+    /**
+     * Accessibility
+     *
+     * Text, pointer, caret, contrast and keyboard pages; device row helpers.
+     */
     accessibility() {
       const na = (icon, title, subText) => row({ icon, title, off: subText });
       return h('Vision') +
@@ -911,6 +916,7 @@ LiteOS.ready((OS) => {
   }
   const btIcon = (d) => ({ audio: 'device.headphones', headset: 'device.headphones', headphones: 'device.headphones', keyboard: 'device.keyboard', mouse: 'device.mouse', phone: 'device.phone' })[d.kind] || 'settings.bluetooth';
   const BT_KIND = { headset: 'Headset', headphones: 'Headphones', speaker: 'Speaker', keyboard: 'Keyboard', mouse: 'Mouse', phone: 'Phone', computer: 'Computer', gamepad: 'Game controller' };
+
   /** A paired device's state in a few words (HTML): what it's doing, why it last failed, or connected / not. */
   function btStatus(d) {
     if (d.busy) {
@@ -920,6 +926,7 @@ LiteOS.ready((OS) => {
     if (d.error) return '<span class="st-bad">' + esc(d.error) + '</span>';
     return d.connected ? 'Connected' + (d.battery != null ? ' · battery ' + d.battery + '%' : '') : 'Not connected';
   }
+
   /** A paired device on Devices: the row connects or disconnects it; a separator, then the cog opens its page. */
   function btRow(d) {
     const mac = esc(d.mac);
@@ -953,11 +960,11 @@ LiteOS.ready((OS) => {
       '</div>';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Navigation Pane and Search
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Navigation Pane and Search
+   *
+   * The side pane with your account and the pages, and Find a setting.
+   */
   function renderNav() {
     const u = OS.user;
     const top = page.split('/')[0];
@@ -966,11 +973,7 @@ LiteOS.ready((OS) => {
       '<div class="st-navlist" role="list">' + NAV.filter(allowed).map((id) => '<button class="st-navi' + (top === id ? ' active' : '') + '" data-go="' + id + '" role="listitem"' + (top === id ? ' aria-current="page"' : '') + '>' + ico(PAGES[id].icon, 20) + '<span>' + esc(PAGES[id].title) + '</span></button>').join('') + '</div>';
   }
 
-  /**
-   * EXTRA
-   *
-   * Everything Find a setting looks through: each page, and the rows on the pages that have no page of their own.
-   */
+  /** Everything Find a setting looks through: each page, and the rows on the pages that have no page of their own. */
   const EXTRA = [
     ['Dark mode', 'personalisation/colours'], ['Light mode', 'personalisation/colours'], ['Theme', 'personalisation'], ['Accent colour', 'personalisation/colours'],
     ['Transparency effects', 'personalisation/colours'], ['Wallpaper', 'personalisation/background'], ['Night light', 'system/display'], ['Brightness', 'system/display'],
@@ -982,6 +985,7 @@ LiteOS.ready((OS) => {
     ['High contrast', 'accessibility/contrast'], ['Greyscale', 'accessibility/filters'], ['Animations', 'accessibility/effects'], ['Pair a device', 'bluetooth/devices'],
     ['IP address', 'network/ethernet'], ['Eject USB drive', 'bluetooth/usb'],
   ];
+
   /** Rows Find a setting shouldn't offer to an account that can't change the device (the page itself stays). */
   const DEVICE_EXTRA = ['Resolution', 'Restart', 'Shut down', 'Time zone'];
   function findSettings(q) {
@@ -1015,11 +1019,11 @@ LiteOS.ready((OS) => {
     go(x.page);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Loading and Drawing
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Loading and Drawing
+   *
+   * Fetching each page's data, drawing the page and going to another page.
+   */
   async function load(id) {
     const want = (area) => has(area);
     const jobs = [];
@@ -1061,6 +1065,7 @@ LiteOS.ready((OS) => {
     el.scrollTop = scroll;
     OS.win.setTitle('Settings');
   }
+
   /** Redraw the page, keeping the search box as it was. */
   function redraw() {
     const f = $('#find');
@@ -1081,12 +1086,11 @@ LiteOS.ready((OS) => {
     if (page === id) render();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dialogs
-  |--------------------------------------------------------------------------
-  */
-  /** A form dialog in the system style: <dialog class="dlg">, Escape cancels, focus returns. */
+  /**
+   * Dialogs
+   *
+   * A form dialog in the system style: <dialog class="dlg">, Escape cancels, focus returns.
+   */
   function dialog(title, bodyHtml, okLabel, onOk, danger) {
     const d = $('#dlg');
     const prev = document.activeElement;
@@ -1118,27 +1122,31 @@ LiteOS.ready((OS) => {
       '<label class="field grow"><span>Storage limit (MB)</span><input class="input" type="number" min="10" name="quotaMB" placeholder="Default" value="' + esc(x && x.quotaMB != null ? x.quotaMB : '') + '"></label></div>';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dialog Switches
-  |--------------------------------------------------------------------------
-  |
-  | Switches inside a dialog (they're buttons in a form, so type="button") and the list of apps to tick: Settings is
-  | always there (it's where anyone locks or signs out) and the Browser needs web access.
-  |
-  */
+  /**
+   * Dialog Switches
+   *
+   * Switches inside a dialog (they're buttons in a form, so type="button") and the list of apps to tick: Settings is
+   * always there (it's where anyone locks or signs out) and the Browser needs web access.
+   */
   const dsw = (on, attrs, label, dis) => sw(on, attrs, label, dis).replace('<button class="switch"', '<button type="button" class="switch"');
   const dlgLine = (title, subText, ctl, img) => '<div class="st-row">' + (img ? '<span class="st-ic"><img src="' + esc(img) + '" alt="" width="24" height="24"></span>' : '') +
     '<span class="st-tx"><b>' + title + '</b>' + (subText ? '<small>' + subText + '</small>' : '') + '</span><span class="st-ctl">' + ctl + '</span></div>';
   const isOn = (b) => b.getAttribute('aria-checked') === 'true';
+
+  /** The app switches of the Local and Guest dialogs, over every installed app (system.get's "apps"). An app switched off for everyone is greyed and shown off, and keeps the account's choice (data-kept) for when it is switched back on. */
   function appSwitches(chosen, web) {
-    return '<div class="st-rows st-dlg-list">' + window.LOS_APPS.map((a) => {
+    const off = (data.system && data.system.disabledApps) || [];
+    return '<div class="st-rows st-dlg-list">' + ((data.system && data.system.apps) || window.LOS_APPS).map((a) => {
       const always = a.id === 'settings';
+      if (off.includes(a.id)) {
+        return dlgLine(esc(a.name), 'Switched off for everyone', dsw(false, ' data-app="' + a.id + '" data-kept="' + (chosen.includes(a.id) ? 1 : 0) + '"', a.name, true), a.img);
+      }
       return dlgLine(esc(a.name), always ? 'Always available' : a.id === 'browser' ? 'Needs web access' : '',
         dsw(always || chosen.includes(a.id), ' data-app="' + a.id + '"', a.name, always || (a.id === 'browser' && !web)), a.img);
     }).join('') + '</div>';
   }
-  const chosenApps = (f) => [...f.querySelectorAll('[data-app]')].filter(isOn).map((b) => b.dataset.app);
+  const chosenApps = (f) => [...f.querySelectorAll('[data-app]')].filter((b) => (b.dataset.kept ? b.dataset.kept === '1' : isOn(b))).map((b) => b.dataset.app);
+
   /** Flips a dialog's switches; turning web access off locks the Browser's switch. */
   function wireSwitches(form) {
     form.addEventListener('click', (e) => {
@@ -1149,7 +1157,7 @@ LiteOS.ready((OS) => {
       b.previousElementSibling.textContent = now ? 'On' : 'Off';
       if (b.dataset.perm === 'web') {
         const browser = form.querySelector('[data-app="browser"]');
-        if (browser) browser.disabled = !now;
+        if (browser && !browser.dataset.kept) browser.disabled = !now;
       }
     });
   }
@@ -1160,7 +1168,7 @@ LiteOS.ready((OS) => {
    */
   function accessDialog(x) {
     const p = x.permissions || {};
-    const chosen = Array.isArray(p.apps) ? p.apps : ((x.can && x.can.apps) || []);
+    const chosen = Array.isArray(p.apps) ? p.apps : ((data.system && data.system.localApps) || (x.can && x.can.apps) || []);
     const perm = (key, title, subText) => dlgLine(title, subText, dsw(p[key] !== false, ' data-perm="' + key + '"', title));
     const body = '<p class="st-note">' + esc(x.name) + ' can change their own look and basic settings. Choose what else they can do.</p>' +
       '<div class="st-rows">' + perm('web', 'Web access', 'The Browser, downloads and web content in apps') +
@@ -1187,13 +1195,17 @@ LiteOS.ready((OS) => {
     wireSwitches(d.form);
   }
 
-  /** Name, account type and storage of one account (also opened by System Monitor › Storage: OS.open('settings', { page: 'accounts/users', user })). */
+  /**
+   * Name, account type and storage of one account. System Monitor › Storage opens it too:
+   * OS.open('settings', { page: 'accounts/users', user }).
+   */
   function editUser(x) {
     dialog('Edit ' + x.name, userForm(x), 'Save', async (f) => {
       await OS.api('users.update', { username: x.username, changes: { name: f.name.value, role: f.role.value, quotaMB: f.quotaMB.value === '' ? null : +f.quotaMB.value } });
       OS.notify('Changes to ' + x.name + ' were saved.', { type: 'success', title: 'User updated' }); await refreshUsers();
     });
   }
+
   /** The account another app asked to change, once its list has loaded. */
   let editAsked = OS.args.user || '';
   function userMenu(username, at) {
@@ -1220,6 +1232,7 @@ LiteOS.ready((OS) => {
     }
     OS.menu(items, at);
   }
+
   /** Administrators opening other accounts' files (system setting adminOtherDrives); asks before turning it on. */
   async function setOtherDrives(on) {
     if (on) {
@@ -1232,6 +1245,7 @@ LiteOS.ready((OS) => {
     } catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t change the setting' }); }
     render();
   }
+
   /** The Guest section's switches (system settings guestEnabled, guestWeb). */
   async function setGuest(key, value) {
     try {
@@ -1240,6 +1254,7 @@ LiteOS.ready((OS) => {
     } catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t change the guest account' }); }
     render();
   }
+
   /**
    * Usage tracking's switch and how long it is kept (system settings); the desktop starts or stops recording at once.
    */
@@ -1269,11 +1284,11 @@ LiteOS.ready((OS) => {
     const live = typeof LL.bluetooth.search === 'function';
     const d = $('#dlg');
     const prev = document.activeElement;
-    const ui = { pairing: '', err: '', scanning: false, found: [] };
+    const ui = { pairing: '', err: '', failed: null, scanning: false, found: [] };
     d.innerHTML = '<div class="st-btadd"><div class="st-btadd-h"><div class="grow"><h2 class="dlg-title" id="dlg-title">Add a device</h2>' +
       '<p class="hint">Put the device in pairing mode, then click it.</p></div>' +
       '<button type="button" class="icon-btn st-btsearch" data-bt-search>' + G('reload', 18) + '</button></div>' +
-      '<div class="st-btlist" aria-live="polite"></div><div class="err"></div>' +
+      '<div class="st-btlist" aria-live="polite"></div>' +
       '<div class="dlg-actions"><button type="button" class="btn" data-x>Close</button></div></div>';
     const list = $('.st-btlist', d);
     const spin = $('[data-bt-search]', d);
@@ -1297,23 +1312,29 @@ LiteOS.ready((OS) => {
       const found = live ? (s && s.nearby) || [] : ui.found;
       const empty = (t, sub, busy) => '<div class="st-btempty">' + (busy ? '<span class="st-spin"></span>' : ico('settings.bluetooth', 24)) +
         '<b>' + t + '</b><small>' + sub + '</small></div>';
+
+      /** One message at a time: Bluetooth off, the search's error, searching, or nothing found */
       if (s && !s.powered) list.innerHTML = empty('Bluetooth is off', 'Turn Bluetooth on to add a device.');
-      else if (!found.length && !ui.pairing) list.innerHTML = on ? empty('Looking for devices…', 'Put the device in pairing mode.', true)
-        : empty('No devices found', 'Put the device in pairing mode, then search again.');
-      else {
+      else if (!found.length && !ui.pairing) {
+        list.innerHTML = on ? empty('Looking for devices…', 'Put the device in pairing mode.', true)
+          : ui.err ? empty('Couldn’t search', '<span class="st-bad">' + esc(ui.err) + '</span>')
+            : empty('No devices found', 'Put the device in pairing mode, then search again.');
+      } else {
         list.innerHTML = found.map((x) => {
           const busy = ui.pairing === x.mac;
+          const failed = ui.failed && ui.failed.mac === x.mac ? ui.failed.msg : '';
           const sub = busy ? (s && s.pairing === x.mac ? 'Pairing… If a code appears, check it in the LiteLink window' : 'Pairing…')
-            : ({ strong: 'Strong signal', good: 'Good signal', weak: 'Weak signal' })[x.signal] || '';
+            : failed ? '<span class="st-bad">' + esc(failed) + '</span>'
+              : ({ strong: 'Strong signal', good: 'Good signal', weak: 'Weak signal' })[x.signal] || '';
           return '<button type="button" class="st-btfound' + (busy ? ' busy' : '') + '" data-mac="' + esc(x.mac) + '" data-name="' + esc(x.name || x.mac) + '"' +
             (ui.pairing && !busy ? ' disabled' : '') + '>' + ico(btIcon(x), 20) + '<span class="st-tx"><b>' + esc(x.name || x.mac) + '</b>' +
             (sub ? '<small>' + sub + '</small>' : '') + '</span>' + (busy ? '<span class="st-spin"></span>' : '') + '</button>';
         }).join('');
       }
-      $('.err', d).textContent = ui.err;
     }
     async function search(go) {
       ui.err = '';
+      if (go) ui.failed = null;
       if (live) {
         try { await LL.bluetooth.search(go); } catch (e) { ui.err = e.message; }
         data.bt = await LL.bluetooth.state().catch(() => data.bt);
@@ -1327,7 +1348,7 @@ LiteOS.ready((OS) => {
       if (bt.add) update();
     }
     async function pair(b) {
-      ui.pairing = b.dataset.mac; ui.err = ''; update();
+      ui.pairing = b.dataset.mac; ui.err = ''; ui.failed = null; update();
       try {
         await LL.bluetooth.pair(b.dataset.mac);
         close();
@@ -1335,7 +1356,8 @@ LiteOS.ready((OS) => {
         data.bt = await LL.bluetooth.state().catch(() => data.bt);
         redraw();
       } catch (e) {
-        ui.pairing = ''; ui.err = e.message;
+        ui.failed = { mac: ui.pairing, msg: e.message };
+        ui.pairing = '';
         if (bt.add) update();
       }
     }
@@ -1417,14 +1439,15 @@ LiteOS.ready((OS) => {
     } catch (e) { if (dlg.el.open) $('.err', dlg.el).textContent = e.message; }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Device Settings (window.LiteLink)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Device Settings (window.LiteLink)
+   *
+   * Changes sent to the device: Bluetooth, sound, keyboard, zone, resolution.
+   */
   async function devCall(fn, failTitle) {
     try { return await fn(); } catch (e) { OS.notify(e.message, { type: 'error', title: failTitle }); return null; }
   }
+
   /** A device row clicked: connect it, or disconnect it when it's connected. A failure shows in the row. */
   async function btToggle(mac) {
     const d = (data.bt && data.bt.devices || []).find((x) => x.mac === mac);
@@ -1456,15 +1479,10 @@ LiteOS.ready((OS) => {
     }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Events
-  |--------------------------------------------------------------------------
-  */
   /**
-   * Removing a printer changes the device for everyone: asked first here, then LiteLink asks for its admin password.
-   * A picture on a USB stick (LiteLink device) chosen as the background is copied into Pictures first: the stick won't
-   * always be there.
+   * Events
+   *
+   * Keyboard and click handling for every button, switch and action on a page.
    */
   document.addEventListener('keydown', (e) => {
     const r = e.target.closest && e.target.closest('[data-bt-toggle]');
@@ -1587,6 +1605,7 @@ LiteOS.ready((OS) => {
     }
     switch (b.dataset.act) {
       case 'browse-wall': {
+        /** A picture on a USB stick is copied into Pictures first: the stick won't always be there. */
         let p = await OS.dialog.open({ title: 'Choose a background', accept: window.LOS_KINDS.image, startIn: '/Pictures' });
         if (p && OS.fs.isUsb(p)) {
           try {
@@ -1671,16 +1690,14 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Combo Box Flyout
-  |--------------------------------------------------------------------------
-  |
-  | Opens over its button with the current choice where the button's text is (as Windows does), kept inside the
-  | window. Arrow keys, Home / End and typing a letter move; Enter or Space picks; Escape or a click outside closes.
-  |
-  */
+  /**
+   * Combo Box Flyout
+   *
+   * Opens over its button with the current choice where the button's text is (as Windows does), kept inside the
+   * window. Arrow keys, Home / End and typing a letter move; Enter or Space picks; Escape or a click outside closes.
+   */
   let flyout = null;
+
   /**
    * openCombo
    *
@@ -1835,11 +1852,11 @@ LiteOS.ready((OS) => {
   /** The clock on Time & language. */
   setInterval(() => { const c = $('[data-clock]'); if (c) c.textContent = clock(new Date()); }, 15000);
 
-  /*
-  |--------------------------------------------------------------------------
-  | The Device Bridge
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The Device Bridge
+   *
+   * Once the device is ready, its events redraw the pages they affect.
+   */
   if (LL) {
     /** With printing, the Printers page follows the printers and this user's documents. */
     LL.ready.then((caps) => {
