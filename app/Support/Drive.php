@@ -7,17 +7,19 @@ use FilesystemIterator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
 /**
  * Drive
  *
- * A user's drive: real files and folders under the "drives" disk (storage/app/drives/<username>/), the MVP's
- * data/users/<username>/files. Paths from the browser are always relative to the drive ("/Documents/a.ldoc") and are
- * never trusted: clean() refuses "..", odd characters and names that are too long, and abs() makes sure the result
- * (links included) is still inside the drive. Hidden folders (/.browser, /.player: app data) are left out of
- * listings, search and Recent. Failures abort with an HTTP status and one plain sentence, the MVP's wording.
+ * A user's drive: real files and folders under the "drives" disk (storage/app/drives/<username>/). Paths from the
+ * browser are always relative to the drive ("/Documents/a.ldoc") and are never trusted: clean() refuses "..", odd
+ * characters and names that are too long, and abs() makes sure the result (links included) is still inside the drive.
+ * Hidden folders (/.browser, /.player: app data) are left out of listings, search and Recent. Failures abort with an
+ * HTTP status and one plain sentence.
  *
  * Static helpers (root, ensureHome, usage, quotaBytes, archive) work by username; everything else is per user:
  * (new Drive($user))->list('/Documents').
@@ -44,6 +46,8 @@ class Drive
     }
 
     /**
+     * By username
+     *
      * The absolute path of a user's drive. Usernames are validated before they reach here (App\Support\Accounts), so
      * they can't step outside the disk.
      */
@@ -82,7 +86,7 @@ class Drive
 
     /**
      * Moves a deleted account's drive aside, to .deleted/<username>-<time> on the drives disk, so it can be recovered
-     * by hand, like the MVP did. Nothing is erased. Usernames can't start with a dot, so this never meets a drive.
+     * by hand. Nothing is erased. Usernames can't start with a dot, so this never meets a drive.
      * Left in place, the drive would go to the next account given this username.
      */
     public static function archive(string $username): void
@@ -122,6 +126,8 @@ class Drive
     }
 
     /**
+     * Paths
+     *
      * A browser path normalised to "/a/b/c": no empty or "." parts, and never "..".
      */
     public function clean(string $path): string
@@ -200,7 +206,9 @@ class Drive
     }
 
     /**
-     * An item as the apps see it (the MVP's keys).
+     * Reading
+     *
+     * An item as the apps see it.
      *
      * @return array{name: string, path: string, type: string, ext: string, size: int|null, mtime: int, count: int|null}
      */
@@ -244,6 +252,79 @@ class Drive
         usort($items, fn (array $a, array $b) => $a['type'] !== $b['type'] ? ($a['type'] === 'dir' ? -1 : 1) : strnatcasecmp($a['name'], $b['name']));
 
         return $items;
+    }
+
+    /**
+     * Every file and folder under a folder, in one reply, for apps that copy a whole project (PHP and Python in Code
+     * and the Terminal): paths relative to the folder, with size and time. Hidden items are left out, as in list(),
+     * and so are folders named in $skip (.git, node_modules...) with everything in them. It stops after $limit items
+     * and says so. now is the server's clock, so an app can tell a file changed in the same second it was read.
+     *
+     * @param  list<string>  $skip
+     * @return array{now: int, more: bool, items: list<array{path: string, type: string, size: int|null, mtime: int}>}
+     */
+    public function tree(string $path, array $skip = [], int $limit = 20000): array
+    {
+        $clean = $this->clean($path);
+        $abs = $this->abs($clean);
+        if (! is_dir($abs)) {
+            abort(404, 'Folder not found.');
+        }
+
+        $base = strlen(str_replace('\\', '/', $abs)) + 1;
+        $filter = new RecursiveCallbackFilterIterator(
+            new RecursiveDirectoryIterator($abs, FilesystemIterator::SKIP_DOTS),
+            fn (SplFileInfo $item) => ! str_starts_with($item->getFilename(), '.') && ! ($item->isDir() && in_array($item->getFilename(), $skip, true)),
+        );
+        $items = [];
+        $more = false;
+        foreach (new RecursiveIteratorIterator($filter, RecursiveIteratorIterator::SELF_FIRST) as $item) {
+            if (count($items) >= $limit) {
+                $more = true;
+                break;
+            }
+            $isDir = $item->isDir();
+            $items[] = [
+                'path' => substr(str_replace('\\', '/', $item->getPathname()), $base),
+                'type' => $isDir ? 'dir' : 'file',
+                'size' => $isDir ? null : (int) $item->getSize(),
+                'mtime' => (int) $item->getMTime(),
+            ];
+        }
+
+        return ['now' => time(), 'more' => $more, 'items' => $items];
+    }
+
+    /**
+     * Many files under a folder, for one bulk read (DriveController::bundle): the ones that exist, in the order asked,
+     * as [relative path, absolute path], stopping before $maxBytes (one file always goes, if it fits $maxFile). Paths
+     * that leave the folder, hidden items and missing files are left out.
+     *
+     * @param  list<mixed>  $files
+     * @return list<array{0: string, 1: string}>
+     */
+    public function bundle(string $folder, array $files, int $maxBytes, int $maxFile): array
+    {
+        $clean = $this->clean($folder);
+        $out = [];
+        $total = 0;
+        foreach ($files as $file) {
+            if (! is_string($file) || $file === '' || preg_match('#(^|/)\.#', $file)) {
+                continue;
+            }
+            $path = $this->clean(rtrim($clean, '/').'/'.$file);
+            $abs = $this->abs($path);
+            if (! is_file($abs) || ($size = (int) filesize($abs)) > $maxFile) {
+                continue;
+            }
+            if ($out && $total + $size > $maxBytes) {
+                break;
+            }
+            $total += $size;
+            $out[] = [$file, $abs];
+        }
+
+        return $out;
     }
 
     /**
@@ -344,6 +425,8 @@ class Drive
     }
 
     /**
+     * Changing
+     *
      * Stops a change that would take the user over their storage quota.
      */
     public function checkQuota(int $incomingBytes): void
@@ -385,6 +468,56 @@ class Drive
         RecentFiles::push($this->user, $clean);
 
         return $this->entry($clean, $abs);
+    }
+
+    /**
+     * Many files saved under a folder at once, for what a program in the browser's sandbox wrote (Composer's vendor
+     * folder, from PHP in Code and the Terminal): each a path relative to the folder, its folders made as needed. Hidden
+     * items, paths that leave the folder and files over the size limit are left out. The quota is checked once for the
+     * whole batch (measuring the drive walks all of it, too slow to do per file); a batch that doesn't fit saves
+     * nothing. They don't go into Recent. -> how many were saved.
+     *
+     * @param  list<array{0: string, 1: string}>  $files  [relative path, content]
+     */
+    public function writeMany(string $folder, array $files): int
+    {
+        $base = $this->clean($folder);
+        abort_unless(is_dir($this->abs($base)), 404, 'The folder doesn’t exist.');
+        $plan = [];
+        $growth = 0;
+        foreach ($files as [$relative, $content]) {
+            $relative = trim(str_replace('\\', '/', $relative), '/');
+            if ($relative === '' || preg_match('#(^|/)\.#', $relative) || strlen($content) > config('liteos.max_write_bytes')) {
+                continue;
+            }
+            $abs = $this->abs($this->clean(rtrim($base, '/').'/'.$relative));
+            if (is_dir($abs)) {
+                continue;
+            }
+            $growth += strlen($content) - (is_file($abs) ? (int) filesize($abs) : 0);
+            $plan[] = [$relative, $abs, $content];
+        }
+        $this->checkQuota($growth);
+
+        $saved = 0;
+        foreach ($plan as [$relative, $abs, $content]) {
+            $dir = rtrim($base, '/');
+            foreach (array_slice(explode('/', $relative), 0, -1) as $part) {
+                $dir .= '/'.$part;
+                $absDir = $this->abs($this->clean($dir));
+                if (is_file($absDir)) {
+                    continue 2;
+                }
+                if (! is_dir($absDir)) {
+                    mkdir($absDir, 0775);
+                }
+            }
+            if (file_put_contents($abs, $content, LOCK_EX) !== false) {
+                $saved++;
+            }
+        }
+
+        return $saved;
     }
 
     /**

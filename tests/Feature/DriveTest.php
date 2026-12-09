@@ -52,6 +52,89 @@ class DriveTest extends TestCase
             ->assertJsonPath('result.1.size', 1);
     }
 
+    public function test_a_folders_tree_comes_in_one_reply_without_hidden_or_skipped_folders(): void
+    {
+        $root = Drive::root('amina').'/Documents/site';
+        File::makeDirectory($root.'/src/lib', 0755, true);
+        File::makeDirectory($root.'/node_modules/pkg', 0755, true);
+        File::makeDirectory($root.'/.git');
+        File::put($root.'/index.php', '<?php');
+        File::put($root.'/src/lib/a.php', 'abc');
+        File::put($root.'/node_modules/pkg/x.js', 'x');
+        File::put($root.'/.env', 'SECRET=1');
+        File::put($root.'/.git/HEAD', 'ref');
+
+        $reply = $this->getJson('/os/fs/tree?path=/Documents/site&skip=node_modules')->assertOk()->json('result');
+
+        $paths = collect($reply['items'])->pluck('path')->sort()->values()->all();
+        $this->assertSame(['index.php', 'src', 'src/lib', 'src/lib/a.php'], $paths);
+        $this->assertSame(3, collect($reply['items'])->firstWhere('path', 'src/lib/a.php')['size']);
+        $this->assertFalse($reply['more']);
+        $this->assertIsInt($reply['now']);
+
+        $this->getJson('/os/fs/tree?path=/Documents/site&limit=2')->assertOk()->assertJsonPath('result.more', true)->assertJsonCount(2, 'result.items');
+        $this->getJson('/os/fs/tree?path=/Documents/missing')->assertNotFound();
+        $this->getJson('/os/fs/tree?path=/../../')->assertStatus(400);
+    }
+
+    public function test_many_files_are_read_in_one_reply_without_hidden_or_outside_files(): void
+    {
+        $root = Drive::root('amina').'/Documents/site';
+        File::makeDirectory($root.'/src', 0755, true);
+        File::put($root.'/index.php', '<?php echo 1;');
+        File::put($root.'/src/logo.bin', "\x00\x01\x02");
+        File::put($root.'/.env', 'SECRET=1');
+
+        $response = $this->postJson('/os/fs/bundle', ['path' => '/Documents/site', 'files' => ['index.php', 'src/logo.bin', '.env', 'missing.txt', '../../other.txt']]);
+        $response->assertOk();
+        $bytes = $response->streamedContent();
+
+        $length = unpack('N', substr($bytes, 0, 4))[1];
+        $this->assertSame(['index.php', 'src/logo.bin'], json_decode(substr($bytes, 4, $length), true));
+        $offset = 4 + $length;
+        $files = [];
+        foreach (['index.php', 'src/logo.bin'] as $name) {
+            $size = unpack('N', substr($bytes, $offset, 4))[1];
+            $files[$name] = substr($bytes, $offset + 4, $size);
+            $offset += 4 + $size;
+        }
+        $this->assertSame('<?php echo 1;', $files['index.php']);
+        $this->assertSame("\x00\x01\x02", $files['src/logo.bin']);
+        $this->assertSame(strlen($bytes), $offset);
+    }
+
+    public function test_many_files_are_saved_at_once_with_their_folders(): void
+    {
+        File::makeDirectory(Drive::root('amina').'/Documents/site');
+        File::put(Drive::root('amina').'/Documents/site/composer.lock', 'old');
+
+        $files = [
+            'vendor/autoload.php' => '<?php // autoload',
+            'vendor/a/b/src/X.php' => "\x00binary",
+            'composer.lock' => 'new',
+            '.env' => 'SECRET=1',
+            '../../escape.txt' => 'out',
+        ];
+
+        /** More files than PHP takes as uploads in one form (max_file_uploads, 20 by default); the body has no limit. */
+        for ($i = 0; $i < 30; $i++) {
+            $files['vendor/many/f'.$i.'.php'] = '<?php // '.$i;
+        }
+        $index = json_encode(array_map(fn ($path, $content) => [$path, strlen($content)], array_keys($files), $files));
+        $body = pack('N', strlen($index)).$index.implode('', $files);
+
+        $this->call('POST', '/os/fs/writemany?path=/Documents/site', [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $body)
+            ->assertOk()->assertJsonPath('result.saved', 33);
+
+        $root = Drive::root('amina').'/Documents/site';
+        $this->assertSame('<?php // autoload', File::get($root.'/vendor/autoload.php'));
+        $this->assertSame("\x00binary", File::get($root.'/vendor/a/b/src/X.php'));
+        $this->assertSame('new', File::get($root.'/composer.lock'));
+        $this->assertFileDoesNotExist($root.'/.env');
+        $this->assertFileDoesNotExist(Drive::root('amina').'/escape.txt');
+        $this->getJson('/os/fs/recent')->assertOk()->assertJsonMissing(['path' => '/Documents/site/vendor/autoload.php']);
+    }
+
     public function test_writing_reading_and_stat(): void
     {
         $this->postJson('/os/fs/write', ['path' => '/Documents/note.md', 'content' => '# Hello'])

@@ -150,6 +150,7 @@
   const tagged = (owner, e) => (e && typeof e === 'object' && typeof e.path === 'string' ? Object.assign({}, e, { path: 'user:' + owner + ':' + e.path }) : e);
   const NO_USB_OP = () => Promise.reject(new Error('USB drives can’t do that yet.'));
   const bytesOf = (b64) => { const s = atob(b64); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+  const sizeOf = (d) => (typeof d === 'string' ? d.length : (d && d.byteLength) || 0);
   const objectUrls = new Set();
   window.addEventListener('pagehide', () => { objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls.clear(); });
   const copyOwn = (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.copy', { paths, dest }));
@@ -271,6 +272,97 @@
       Array.from(files).forEach((f) => fd.append('files[]', f, f.name));
       return api('fs.upload', fd);
     },
+
+    /**
+     * Every file and folder under a folder in one call, for apps that copy a whole project in (PHP, Python).
+     * opts: { skip: [folder names to leave out], limit }. -> { now, more, items: [{ path (relative), type, size, mtime }] }.
+     * Only your own drive's folders; elsewhere it fails, and the app lists folder by folder instead.
+     */
+    tree: (path, opts) => (other(path) || onUsb(path) ? Promise.reject(new Error('Not available here.'))
+      : q('fs.tree', { path, skip: ((opts && opts.skip) || []).join(','), limit: (opts && opts.limit) || 20000 })),
+
+    /**
+     * Many files of a folder in one request: files are paths relative to it. -> Map(relative path -> ArrayBuffer) of
+     * the files sent, which may be fewer than asked (up to 5,000 files and 64 MB a call; ask again for the rest).
+     * Only your own drive; elsewhere it fails, and the app reads file by file instead.
+     */
+    async bundle(path, files) {
+      if (other(path) || onUsb(path)) throw new Error('Not available here.');
+      const res = await fetch(endpoint('fs.bundle'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/octet-stream', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': (window.LOS_CONFIG && window.LOS_CONFIG.csrf) || '' },
+        body: JSON.stringify({ path, files }),
+      });
+      if (!res.ok || !String(res.headers.get('content-type') || '').includes('octet-stream')) throw new Error('The files couldn’t be read together.');
+      const buf = await res.arrayBuffer();
+      const view = new DataView(buf);
+      const len = view.getUint32(0);
+      const names = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)));
+      const out = new Map();
+      let at = 4 + len;
+      for (const name of names) {
+        const size = view.getUint32(at);
+        out.set(name, buf.slice(at + 4, at + 4 + size));
+        at += 4 + size;
+      }
+      return out;
+    },
+
+    /**
+     * Many files saved under a folder, in a few requests: files is [{ path (relative), data: text or ArrayBuffer }];
+     * missing folders are made. They don't go into Recent. Only your own drive; elsewhere it fails, and the app saves
+     * file by file instead. -> how many were saved.
+     */
+    async writeMany(path, files) {
+      if (other(path) || onUsb(path)) throw new Error('Not available here.');
+      const BATCH_BYTES = 6 * 1048576;
+      const enc = new TextEncoder();
+      let saved = 0;
+      let at = 0;
+      while (at < files.length) {
+        /** One batch as bytes: a 4-byte length, a JSON list of [path, size], then the files' bytes in that order. */
+        const parts = [];
+        const index = [];
+        let bytes = 0;
+        while (at < files.length && index.length < 2000 && (index.length === 0 || bytes + sizeOf(files[at].data) <= BATCH_BYTES)) {
+          const f = files[at++];
+          const data = typeof f.data === 'string' ? enc.encode(f.data) : new Uint8Array(f.data);
+          index.push([f.path, data.byteLength]);
+          parts.push(data);
+          bytes += data.byteLength;
+        }
+        const head = enc.encode(JSON.stringify(index));
+        const len = new Uint8Array(4);
+        new DataView(len.buffer).setUint32(0, head.byteLength);
+        const body = new Blob([len, head].concat(parts));
+
+        /** A batch the server didn't take (a passing error) is sent again, twice at most: saving it twice is harmless. */
+        let r = null;
+        for (let attempt = 0; ; attempt++) {
+          let error = null;
+          try {
+            const res = await fetch(endpoint('fs.writemany') + '?path=' + encodeURIComponent(path), {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': (window.LOS_CONFIG && window.LOS_CONFIG.csrf) || '' },
+              body,
+            });
+            const json = await res.json().catch(() => ({ success: false, message: 'Unexpected response from the server.' }));
+            if (res.ok && json.success) { r = json.result; break; }
+            error = new Error(json.message || 'The files couldn’t be saved.');
+
+            /** The server's own answer to this batch (quota, a bad list): sending it again won't help. */
+            if (res.status < 500) { error.final = true; throw error; }
+          } catch (e) { error = e; if (e.final) throw e; }
+          if (attempt >= 2) throw error;
+          await new Promise((ok) => setTimeout(ok, 600 * (attempt + 1)));
+        }
+        saved += (r && r.saved) || 0;
+      }
+      return saved;
+    },
+
     /** Whether a path is on a USB stick of a LiteLink device. */
     isUsb: (path) => onUsb(path),
 
