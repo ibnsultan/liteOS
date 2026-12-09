@@ -40,7 +40,7 @@
   };
 
   /**
-   * api
+   * API
    *
    * An action ('fs.list') is a route (/os/fs/list, see LOS_endpoint): GET with `query` for reads (data undefined),
    * POST with a JSON or FormData body for changes. Replies are { success, message, result }; this returns `result`,
@@ -237,7 +237,7 @@
   }
 
   /**
-   * boot
+   * Boot
    *
    * If the server can't be reached, keep the boot screen up and retry: the server may still be starting. Setup and
    * signing in are pages of their own (resources/views/auth); this page is only served signed in.
@@ -347,14 +347,13 @@
     }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Boot screen
-  |--------------------------------------------------------------------------
-  */
-
-  /** Let the kite finish drawing before revealing the OS. */
+  /**
+   * Boot screen
+   *
+   * Let the kite finish drawing before revealing the OS.
+   */
   const BOOT_MIN_MS = 2000;
+
   /**
    * Fade the boot screen out. The kite draws in full on the first page of a visit; after signing in (a page before
    * this one) it only fades.
@@ -407,6 +406,8 @@
 
 
   /**
+   * Setup & sign-in
+   *
    * The one top bar used on every screen (setup, sign-in, lock, desktop).
    * o.launcher: brand opens the launcher · o.app: focused app name · o.menus: show app menus
    * o.desktop: show volume / search / quick-settings clock (signed-in desktop)
@@ -945,10 +946,11 @@
   }
 
   /**
-   * Drag desktop icons. An icon still being made has nothing to move yet. The drag image is copies of the icons in a
-   * layer above the windows; the icons themselves stay, faded, and both let the pointer through, so what's under the
-   * pointer can be found. `inFrame` is { frame, fn, dest } while over a Files window. Dropped on the desktop, the
-   * icons get new cells: the same offset for each icon, the nearest free cell where that one is taken.
+   * Drag desktop icons (see above).
+   *
+   * An icon still being made has nothing to move yet. The drag image is copies of the icons in a layer above the
+   * windows; the icons themselves stay, faded, and both let the pointer through, so what's under the pointer can be
+   * found. `inFrame` is { frame, fn, dest } while over a Files window.
    */
   root.addEventListener('pointerdown', (e) => {
     const b = e.button === 0 && e.target.closest && e.target.closest('.desk-icon');
@@ -1939,12 +1941,23 @@
     let ghost = null;
     const sx = px;
     const sy = py;
-    return {
+    let ended = false;
+
+    /**
+     * While a drag runs, a shield covers every window. A release that reaches the shell itself (the app that held the
+     * pointer lost it) ends the drag, so the shield never stays up.
+     */
+    const stray = () => session.end();
+    const session = {
       move(x, y) {
+        if (ended) return;
         if (!moved && Math.abs(x - sx) + Math.abs(y - sy) < 4) return;
         if (!moved) {
           moved = true;
           root.classList.add('dragging');
+          window.addEventListener('pointerup', stray, true);
+          window.addEventListener('pointercancel', stray, true);
+          window.addEventListener('blur', stray);
           hideSnapAssist();
           if (w.max || w.tile) {
             const r = w.el.getBoundingClientRect();
@@ -1968,11 +1981,18 @@
         }
       },
       end() {
+        if (ended) return;
+        ended = true;
+        window.removeEventListener('pointerup', stray, true);
+        window.removeEventListener('pointercancel', stray, true);
+        window.removeEventListener('blur', stray);
+        if (w.drag && w.drag.s === session) w.drag = null;
         root.classList.remove('dragging');
         if (ghost) ghost.remove();
         if (moved && zone) snapWin(w, zone);
       },
     };
+    return session;
   }
 
   /**
@@ -2045,11 +2065,10 @@
   }
 
   /**
-   * Quick settings toggle (Windows 11 style): a rectangular button, label underneath; `more` adds a chevron half.
-   * The icon is from the tiles' own glyph family (icons.js qs-*), drawn as glyphs: never swapped for a picture from
-   * the icon set.
-   */
-  /**
+   * Volume
+   *
+   * Applies to audio/video inside LiteOS apps.
+   *
    * Full screen is offered in a browser that allows it, never on a LiteLink device: LiteLink shows LiteOS full screen
    * itself, as a kiosk.
    */
@@ -2633,11 +2652,13 @@
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+      target.removeEventListener('lostpointercapture', up);
       d.end();
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
     target.addEventListener('pointercancel', up);
+    target.addEventListener('lostpointercapture', up);
   }
 
   function startResize(w, e, dir) {
@@ -2666,10 +2687,14 @@
     const up = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      handle.removeEventListener('lostpointercapture', up);
       root.classList.remove('dragging');
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+    handle.addEventListener('lostpointercapture', up);
   }
 
   /**
@@ -2691,11 +2716,13 @@
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
+      handle.removeEventListener('lostpointercapture', up);
       root.classList.remove('dragging');
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', up);
     handle.addEventListener('pointercancel', up);
+    handle.addEventListener('lostpointercapture', up);
   }
 
   /**
@@ -3342,7 +3369,7 @@
 
 
   /**
-   * System dialog (see docs/ui-dialogs.md). A native <dialog> opened with showModal(): the browser traps focus and
+   * System dialog. A native <dialog> opened with showModal(): the browser traps focus and
    * makes the rest of the shell inert. Escape cancels (resolves null), focus returns to where it was afterwards.
    * `build(box, done)` fills it with .dlg-title / .dlg-body / .dlg-actions. Escape reaches only the topmost dialog
    * (it holds focus), so a confirm over the file picker closes just the confirm.
@@ -3751,6 +3778,8 @@
   }
 
   /**
+   * File picker
+   *
    * USB drives of a LiteLink thin client (usb.js), shown in the picker's Places below the folders: none off a
    * LiteLink device or with USB drives off for the connection, so the picker is then as it always was.
    */
@@ -3845,7 +3874,7 @@
       const stickReadOnly = () => isUsbPath(cwd) && !USB.writable;
       const readOnlyHere = () => isVirtual(cwd) || stickReadOnly();
 
-      /*
+      /**
        * The navigation pane, the same as Files': Home, the folders pinned to Quick access, then This PC as a tree (its
        * drives and their folders). Only This PC starts open: My drive stays collapsed until its arrow is clicked.
        */
@@ -4166,6 +4195,12 @@
   }
 
   /**
+   * Lock & sign out
+   *
+   * Locking: the server locks the session (the API refuses until unlocked, a reload lands on the lock page), and
+   * the lock page itself is shown in a frame over the open windows, so nothing is closed. It posts
+   * 'liteos-unlocked' once the password was right (resources/views/auth/unlocked.blade.php).
+   *
    * Whether this account can lock (OS.user.can.lock): the guest has no password to unlock with, so it signs out
    * instead.
    */
@@ -4215,6 +4250,8 @@
   }
 
   /**
+   * Global events
+   *
    * Clicks on the shell's own buttons. Desktop icons open on double-click. All apps keeps the height of the
    * launcher's first page; the list scrolls inside it.
    */
@@ -4420,6 +4457,12 @@
   window.addEventListener('resize', debounce(relayout, 60));
 
   /**
+   * Immersive maximised windows
+   *
+   * With the floating top bar and dock, a focused maximised window gets the whole screen: both bars slide away.
+   * They come back when the window is restored, loses focus, or the pointer touches the top or bottom edge of the
+   * screen.
+   *
    * Turn immersive mode on or off. The edge zones are thin strips above the windows layer, so they catch the
    * pointer even over app content.
    */
@@ -4537,6 +4580,14 @@
   function debounce(fn, ms) { let t; return function (...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), ms); }; }
 
   /**
+   * Tasks (OS.tasks in the SDK: System Monitor)
+   *
+   * The open windows as apps see them, and whether each one's page still answers. While something watches (System
+   * Monitor is open), every started window is asked every 2 seconds over postMessage and the SDK in it answers; a
+   * window that hasn't answered for 5 seconds is not responding. Every window shares the desktop's page, so one busy
+   * with a long piece of work holds the whole desktop up while it lasts; what this finds is a page that no longer
+   * answers at all (it broke off while starting, or its page isn't a working app any more).
+   *
    * A window as apps see it. Its item is the file it was opened with, unless the app said otherwise; Files is
    * opened with a folder, never a file. A higher z is nearer the front.
    */

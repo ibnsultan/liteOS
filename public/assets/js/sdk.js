@@ -543,8 +543,6 @@
       el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || !ok(e.target)) return;
         e.preventDefault();
-        host.win.dragStart(winId, e.screenX, e.screenY, e.clientX / Math.max(1, window.innerWidth), e.clientY);
-        el.setPointerCapture(e.pointerId);
         const move = (ev) => host.win.dragMove(winId, ev.screenX, ev.screenY);
 
         /** The drag ends however the pointer goes: released, cancelled, or its capture lost (then the shell ends it too). */
@@ -552,11 +550,14 @@
           el.removeEventListener('pointermove', move);
           el.removeEventListener('pointerup', up);
           el.removeEventListener('pointercancel', up);
+          el.removeEventListener('lostpointercapture', up);
           host.win.dragEnd(winId);
         };
         el.addEventListener('pointermove', move);
         el.addEventListener('pointerup', up);
         el.addEventListener('pointercancel', up);
+        host.win.dragStart(winId, e.screenX, e.screenY, e.clientX / Math.max(1, window.innerWidth), e.clientY);
+        try { el.setPointerCapture(e.pointerId); el.addEventListener('lostpointercapture', up); } catch (err) { /* no capture: pointerup still ends it */ }
       });
       el.addEventListener('dblclick', (e) => { if (ok(e.target)) host.win.toggleMax(winId); });
     },
