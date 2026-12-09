@@ -319,6 +319,8 @@ class WebTest extends TestCase
     }
 
     /**
+     * Limits per account
+     *
      * Each limit runs out for this account, while another account still has its own allowance.
      */
     public function test_signing_relaying_and_downloading_are_rate_limited_per_account(): void

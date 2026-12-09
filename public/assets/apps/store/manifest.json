@@ -1,0 +1,32 @@
+{
+  "id": "store",
+  "name": "Store",
+  "version": "1.0.0",
+  "sdk": "^1.0",
+  "summary": "Get the runtimes and models your apps use, and, for administrators, choose what the store offers here.",
+  "author": "LiteOS",
+  "category": "System",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "glyph": "apps",
+  "colors": [
+    "#5B93EA",
+    "#2F6FD6"
+  ],
+  "opens": [],
+  "window": {
+    "size": [
+      1100,
+      700
+    ],
+    "minSize": [
+      640,
+      440
+    ],
+    "chrome": "custom",
+    "material": "mica",
+    "single": true
+  },
+  "system": true,
+  "permissions": []
+}

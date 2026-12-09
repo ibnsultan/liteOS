@@ -48,7 +48,7 @@ class Capabilities
         }
 
         if (! $user->isLocal()) {
-            return ['drive' => true, 'files' => true, 'web' => true, 'apps' => $installed, 'settingsDevice' => true, 'changeName' => true,
+            return ['drive' => true, 'files' => true, 'web' => true, 'apps' => self::withOwnStoreApps($user, $installed), 'settingsDevice' => true, 'changeName' => true,
                 'changePassword' => true, 'lock' => true, 'usb' => true, 'print' => true, 'admin' => $user->isAdmin(),
                 'otherDrives' => OtherDrives::allowed($user)];
         }
@@ -85,6 +85,21 @@ class Capabilities
         $off = self::cleanDisabledApps(SystemSettings::get('disabledApps'));
 
         return array_values(array_diff(app(AppRegistry::class)->ids(), $off));
+    }
+
+    /**
+     * An administrator's or standard account's apps: the bundled ones, plus only the store apps it installed for itself
+     * (App\Support\Packages). A store app on the server isn't in anyone's launcher until they install it.
+     *
+     * @param  list<string>  $enabled
+     * @return list<string>
+     */
+    private static function withOwnStoreApps(User $user, array $enabled): array
+    {
+        $registry = app(AppRegistry::class);
+        $own = array_flip(Packages::installedBy($user));
+
+        return array_values(array_filter($enabled, fn (string $id) => ! $registry->isSandboxed($id) || isset($own[$id])));
     }
 
     /**
@@ -138,8 +153,9 @@ class Capabilities
     }
 
     /**
-     * The apps from the list that are installed, in launcher order, with Settings always (it's where anyone locks,
-     * signs out or changes their wallpaper) and the Browser only with web access.
+     * The apps from the list that are installed, in launcher order, with Settings and the Store always (Settings is
+     * where anyone locks, signs out or changes their wallpaper; the Store is where anyone gets the components their apps
+     * use) and the Browser only with web access.
      *
      * @param  array<mixed>  $wanted
      * @param  list<string>  $installed
@@ -147,7 +163,7 @@ class Capabilities
      */
     private static function allowedApps(array $wanted, array $installed, bool $web): array
     {
-        return array_values(array_filter($installed, fn (string $id) => $id === 'settings'
+        return array_values(array_filter($installed, fn (string $id) => $id === 'settings' || $id === 'store'
             || (in_array($id, $wanted, true) && ($id !== 'browser' || $web))));
     }
 }

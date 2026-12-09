@@ -55,8 +55,8 @@ class DisabledAppsTest extends TestCase
             $this->assertNotContains('notes', $apps, $user->role->value);
             $this->assertContains('settings', $apps, $user->role->value);
         }
-        $this->assertSame(['notepad', 'settings'], Capabilities::for($local)['apps']);
-        $this->assertSame(['notepad', 'settings'], Capabilities::for(Guest::account())['apps']);
+        $this->assertSame(['notepad', 'store', 'settings'], Capabilities::for($local)['apps']);
+        $this->assertSame(['notepad', 'store', 'settings'], Capabilities::for(Guest::account())['apps']);
     }
 
     public function test_the_page_is_refused_and_left_out_of_the_app_list(): void

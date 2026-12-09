@@ -19,7 +19,7 @@ use Tests\TestCase;
 /**
  * AccountTypesTest
  *
- * Account types (docs/account-types.md): what App\Support\Capabilities gives each role and each Local account's
+ * Account types: what App\Support\Capabilities gives each role and each Local account's
  * switches, and that the server refuses what isn't allowed even when an app calls the API directly, while
  * administrators and standard users keep everything they had.
  */
@@ -126,8 +126,8 @@ class AccountTypesTest extends TestCase
     {
         $can = Capabilities::for($this->local(['apps' => ['notes', 'browser', 'nope'], 'web' => false]));
 
-        $this->assertSame(['notes', 'settings'], $can['apps']);
-        $this->assertSame(['browser', 'notes', 'settings'], Capabilities::for($this->local(['apps' => ['notes', 'browser']], 'other'))['apps']);
+        $this->assertSame(['notes', 'store', 'settings'], $can['apps']);
+        $this->assertSame(['browser', 'notes', 'store', 'settings'], Capabilities::for($this->local(['apps' => ['notes', 'browser']], 'other'))['apps']);
     }
 
     public function test_switches_are_cleaned(): void
@@ -196,7 +196,7 @@ class AccountTypesTest extends TestCase
         preg_match('/window\.LOS_CONFIG = (\{.*\});/', $page, $m);
         $ids = array_column(json_decode($m[1], true)['apps'], 'id');
 
-        $this->assertSame(['notes', 'settings'], $ids);
+        $this->assertSame(['notes', 'store', 'settings'], $ids);
     }
 
     public function test_name_and_password_changes_follow_the_switches(): void
@@ -306,7 +306,7 @@ class AccountTypesTest extends TestCase
         ]]])
             ->assertOk()
             ->assertJsonPath('result.can.web', false)
-            ->assertJsonPath('result.can.apps', ['code', 'notes', 'settings']);
+            ->assertJsonPath('result.can.apps', ['code', 'notes', 'store', 'settings']);
 
         $this->assertSame(['web' => false, 'changeName' => false, 'changePassword' => true, 'apps' => ['notes', 'code']], User::query()->where('username', 'lina')->first()->permissions);
         $this->getJson('/os/users/list')->assertJsonPath('result.1.permissions.web', false)->assertJsonPath('result.0.permissions', null);

@@ -31,7 +31,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Storage for a new account, in MB, until an admin sets another default in Settings › System, and the same for a
-    | Local account (the limited account type, docs/account-types.md).
+    | Local account (the limited account type).
     |
     */
 
@@ -118,6 +118,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Packages Path
+    |--------------------------------------------------------------------------
+    |
+    | Where store apps are unpacked (App\Support\Packages): one folder per app, outside the public folder, since their
+    | files are served only in the browser's sandbox (AppsController::sandboxed).
+    |
+    */
+
+    'packages_path' => env('LITEOS_PACKAGES_PATH', storage_path('app/apps')),
+
+    /*
+    |--------------------------------------------------------------------------
     | App Order
     |--------------------------------------------------------------------------
     |
@@ -126,7 +138,7 @@ return [
     |
     */
 
-    'app_order' => ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'photos', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'settings'],
+    'app_order' => ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'photos', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'store', 'settings'],
 
     /*
     |--------------------------------------------------------------------------

@@ -35,7 +35,7 @@ class AppRegistryTest extends TestCase
         $registry = app(AppRegistry::class);
 
         $this->assertSame(
-            ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'photos', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'settings'],
+            ['files', 'documents', 'sheets', 'slides', 'database', 'notepad', 'code', 'media', 'photos', 'pdf', 'browser', 'board', 'notes', 'calculator', 'clock', 'archives', 'monitor', 'screenshot', 'calendar', 'charmap', 'terminal', 'recorder', 'store', 'settings'],
             $registry->ids(),
         );
     }
@@ -56,7 +56,7 @@ class AppRegistryTest extends TestCase
     {
         $system = array_column(array_filter(app(AppRegistry::class)->forClient(), fn (array $app) => $app['system']), 'id');
 
-        $this->assertSame(['files', 'settings'], $system);
+        $this->assertSame(['files', 'store', 'settings'], $system);
     }
 
     /**

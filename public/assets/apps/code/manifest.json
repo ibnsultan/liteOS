@@ -59,5 +59,9 @@
   },
   "permissions": [
     "files.drive"
+  ],
+  "uses": [
+    "runtime.python",
+    "runtime.php"
   ]
 }

@@ -69,9 +69,10 @@ class PublicAddress
     ) {}
 
     /**
-     * Checks a web address, or stops the request with a plain-sentence error.
+     * Checks a web address, or stops the request with a plain-sentence error. $trusted is one host name that may be on
+     * the local network: the store's, chosen by an administrator. Only requests for the store pass it.
      */
-    public static function check(string $url): self
+    public static function check(string $url, ?string $trusted = null): self
     {
         $parts = parse_url($url) ?: [];
         $scheme = strtolower($parts['scheme'] ?? '');
@@ -81,7 +82,7 @@ class PublicAddress
         $host = strtolower(trim($parts['host'], '[]'));
         $port = (int) ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
 
-        return new self($url, $scheme, $host, $port, self::publicIp($host));
+        return new self($url, $scheme, $host, $port, self::publicIp($host, $trusted));
     }
 
     /**
@@ -97,7 +98,8 @@ class PublicAddress
     }
 
     /**
-     * A redirect's Location, made absolute against the address that sent it.
+     * A redirect's Location, made absolute against the address that sent it. A relative path is taken relative to the
+     * folder, with ./ and ../ worked out.
      */
     public static function resolve(string $base, string $ref): string
     {
@@ -140,12 +142,18 @@ class PublicAddress
         self::$resolver = $resolver;
     }
 
-    private static function publicIp(string $host): string
+    /**
+     * The host's first address, after checking every one is public. The trusted host (the store an administrator set,
+     * App\Support\Store) may be on the local network; it is still resolved once and pinned.
+     */
+    private static function publicIp(string $host, ?string $trusted = null): string
     {
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (self::$resolver ? (self::$resolver)($host) : self::lookup($host));
         abort_if($ips === [], 400, 'Couldn’t find that website.');
-        foreach ($ips as $ip) {
-            abort_unless(self::isPublic($ip), 403, 'LiteOS doesn’t connect to local network addresses.');
+        if ($trusted === null || $host !== strtolower($trusted)) {
+            foreach ($ips as $ip) {
+                abort_unless(self::isPublic($ip), 403, 'LiteOS doesn’t connect to local network addresses.');
+            }
         }
 
         return $ips[0];

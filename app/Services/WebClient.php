@@ -28,12 +28,13 @@ class WebClient
     /**
      * @param  array<string, string>  $headers
      * @param  array{connect?: int, total?: int}  $timeouts  seconds; no total time limit when left out (streams)
+     * @param  string|null  $trusted  a host that may be on the local network (the store's, App\Support\Store)
      */
-    public function open(string $url, array $headers = [], array $timeouts = []): WebTransfer
+    public function open(string $url, array $headers = [], array $timeouts = [], ?string $trusted = null): WebTransfer
     {
         $current = $url;
         for ($hop = 0; $hop <= PublicAddress::MAX_REDIRECTS; $hop++) {
-            $address = PublicAddress::check($current);
+            $address = PublicAddress::check($current, $trusted);
             $transfer = self::$fakes !== null ? $this->fakeTransfer($current, $headers) : $this->curlTransfer($address, $headers, $timeouts);
 
             $location = $transfer->header('Location');
@@ -147,6 +148,8 @@ class WebClient
     }
 
     /**
+     * Tests
+     *
      * Answers requests from a list instead of the network: [url pattern => [status, headers, body]] or a closure
      * (url, headers) returning one. Requests that match nothing fail the way an unreachable site does.
      *

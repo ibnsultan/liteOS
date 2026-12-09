@@ -1,10 +1,13 @@
-/*
- * LiteOS app SDK — loaded in every app window by resources/views/layouts/window.blade.php, after LOS_CONFIG,
- * icons.js and apps.js.
+/**
+ * LiteOS app SDK v1
  *
- * Apps run in an iframe inside a shell window. When the shell is present the SDK
- * forwards calls to it (window.parent.LiteOSHost); opened on its own, it falls
- * back to plain fetch + browser dialogs so apps can still be developed directly.
+ * Loaded in every bundled app's window by resources/views/layouts/window.blade.php, after LOS_CONFIG, icons.js and
+ * apps.js. Apps that are packages of static files load the same code from /sdk/v1/liteos.js, which bundles this file
+ * with what it needs (App\Http\Controllers\SdkController), so the two can't drift.
+ *
+ * Apps run in an iframe inside a shell window. When the shell is present the SDK forwards calls to it
+ * (window.parent.LiteOSHost); opened on its own, it falls back to plain fetch + browser dialogs so apps can still be
+ * developed directly.
  *
  * An app page framed by anything but the desktop (the Browser app pointed at LiteOS, a page inside a page) would be
  * LiteOS inside itself: it shows a line instead and starts nothing. A guest uses apps only in the desktop's windows:
@@ -13,11 +16,19 @@
 (function () {
   'use strict';
 
+  /**
+   * A store app's sandboxed page (App\Support\Packages) can't reach into the desktop: its SDK starts with the bridge
+   * (bridge.js), which talks to the desktop's broker and stands in for LiteOSHost. Opened on its own, it starts nothing.
+   */
+  const bridged = !!(window.LOS_CONFIG && window.LOS_CONFIG.bridge);
   let host = null;
-  try {
-    if (window.parent && window.parent !== window && window.parent.LiteOSHost) host = window.parent.LiteOSHost;
-  } catch (e) { host = null; }
-  if (!host && window.parent !== window) {
+  if (bridged) host = window.LOS_bridgeHost || null;
+  else {
+    try {
+      if (window.parent && window.parent !== window && window.parent.LiteOSHost) host = window.parent.LiteOSHost;
+    } catch (e) { host = null; }
+  }
+  if (!host && (window.parent !== window || bridged)) {
     const stop = () => { document.body.innerHTML = '<p style="margin:0;padding:16px;font:13px/1.5 system-ui,sans-serif;color:#5a606b;text-align:center">LiteOS apps open only in LiteOS’s own windows.</p>'; };
     if (document.body) stop(); else document.addEventListener('DOMContentLoaded', stop);
     return;
@@ -27,12 +38,15 @@
     return;
   }
 
+  const SDK_VERSION = '1.0.0';
   const params = new URLSearchParams(location.search);
   const winId = params.get('win') || null;
   const BASE = window.LOS_BASE;
   const endpoint = (action) => window.LOS_endpoint(action);
 
   /**
+   * API
+   *
    * Opened on its own (no desktop around it), the app calls LiteOS directly: same routes and reply shape as the
    * shell's api() in os.js, with the CSRF token printed into the page.
    */
@@ -374,6 +388,7 @@
 
     /** A file's contents as a Blob, wherever it is. */
     readBlob: async (path) => {
+      if (host && host.fs) return host.fs.readBlob(path);
       if (other(path) && !mayOpenOthers()) return NOT_ALLOWED();
       if (onUsb(path)) return USB.readBlob(path);
       const res = await fetch(fs.rawUrl(path), { credentials: 'same-origin' });
@@ -390,6 +405,11 @@
      * audio keep their type; a page, script or anything else is handed over as plain text.
      */
     objectUrl: async (path) => {
+      if (host && host.fs) {
+        const url = URL.createObjectURL(await host.fs.readBlob(path));
+        objectUrls.add(url);
+        return url;
+      }
       if (window.LOS_CONFIG && window.LOS_CONFIG.guest && !onUsb(path) && !(navigator.serviceWorker && navigator.serviceWorker.controller)) {
         const res = await fetch(fs.rawUrl(path));
         if (!res.ok) throw new Error('“' + String(path).split('/').pop() + '” couldn’t be read.');
@@ -792,11 +812,140 @@
     },
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Settings / theme
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The running app and its storage
+   *
+   * The app is read from the page's address: every app page lives at /apps/<id> (a bundled app) or /apps/<id>/<file>
+   * (an app that is a package of static files), so OS.app is known before anything is asked of the server.
+   *
+   * OS.storage is the app's private data, kept per user in the drive under /.apps/<id>/ (hidden from Files, counted
+   * in the user's storage). A guest's lives in its browser drive with its files, since the guest's drive calls never
+   * reach the server. Keys and values are kept in one JSON file; file(name) is for data too large for that.
+   */
+  const appInfo = host && host.sandboxed ? host.app : (function () {
+    const rel = location.pathname.slice(new URL(BASE, location.href).pathname.length);
+    const m = /^apps\/([a-z0-9][a-z0-9.-]*)(?:\/|$)/.exec(rel);
+    const a = m && window.LOS_app && window.LOS_app(m[1]);
+    return a ? Object.freeze({ id: a.id, name: a.name, version: a.version || '' }) : null;
+  })();
+
+  const storage = appInfo && (function () {
+    const dir = '/.apps/' + appInfo.id;
+    const DATA = dir + '/storage.json';
+    const made = new Set();
+    let chain = Promise.resolve();
+    async function ensure(path) {
+      for (const d of ['/.apps', dir, path]) {
+        if (!d || made.has(d)) continue;
+        try { await fs.mkdir(d); } catch (e) { /* already there */ }
+        made.add(d);
+      }
+    }
+    async function load() {
+      try {
+        const v = JSON.parse((await fs.read(DATA, { track: false })).content || '{}');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+      } catch (e) { return {}; }
+    }
+
+    /** Changes run one after another, each on what is saved now, so two calls in a row both land. */
+    function change(fn) {
+      const next = chain.then(async () => { const d = await load(); fn(d); await ensure(); await fs.write(DATA, JSON.stringify(d)); });
+      chain = next.catch(() => {});
+      return next;
+    }
+    const key = (k) => { if (typeof k !== 'string' || !k) throw new Error('OS.storage: a key is a non-empty string.'); return k; };
+    return Object.freeze({
+      /** The value stored under key, or null. */
+      get: async (k) => { key(k); await chain; const d = await load(); return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; },
+
+      /** Stores any value JSON can hold. */
+      set: (k, value) => change((d) => { d[key(k)] = value === undefined ? null : value; }),
+      remove: (k) => change((d) => { delete d[key(k)]; }),
+
+      /** Every key. */
+      keys: async () => { await chain; return Object.keys(await load()); },
+
+      /**
+       * A file of the app's own, for larger data: { path, read() -> text or null, write(text) }. The name is a plain file
+       * name (no folders). There is no remove: deleting from a drive goes to the Trash, where app data doesn't belong.
+       */
+      file(name) {
+        if (typeof name !== 'string' || !/^[^/\\.][^/\\]{0,120}$/.test(name)) throw new Error('OS.storage.file: use a plain file name, such as "cache.json".');
+        const files = dir + '/files';
+        const path = files + '/' + name;
+        return Object.freeze({
+          path,
+          read: async () => { try { return (await fs.read(path, { track: false })).content; } catch (e) { return null; } },
+          write: async (text) => { await ensure(files); return fs.write(path, text); },
+        });
+      },
+    });
+  })();
+
+  /**
+   * Components
+   *
+   * Runtimes, models and tools from the store, kept in this browser by the desktop (assets/js/components.js). An app
+   * names what it may load in its manifest ("uses": ["runtime.python"]) and loads only those. It never downloads on its
+   * own: when has() is false, the feature says what's missing and offers get(), which asks the person first.
+   */
+  const components = (function () {
+    const hc = () => (host && host.components) || null;
+
+    /** This page's record of the component (it may be newer than the desktop's, which loaded first). */
+    const rec = (name) => ((window.LOS_CONFIG && window.LOS_CONFIG.components) || []).find((c) => c.provides === name) || null;
+
+    /**
+     * The page's list brought up to date from the server (at most every 15 seconds), so a component approved or
+     * replaced after this window opened is known without reloading it.
+     */
+    let freshAt = 0;
+    async function fresh() {
+      if (Date.now() - freshAt < 15000 || !window.LOS_CONFIG) return;
+      freshAt = Date.now();
+      try {
+        const list = await api('components.mine', undefined, {});
+        if (Array.isArray(list)) window.LOS_CONFIG.components = list;
+      } catch (e) { /* keep what the page came with */ }
+    }
+    const uses = () => (appInfo && window.LOS_app(appInfo.id) && window.LOS_app(appInfo.id).uses) || [];
+
+    /** A system app (the Store, Settings) manages every component; any other app only those in its "uses". */
+    const mustUse = (name) => {
+      const self = appInfo && window.LOS_app(appInfo.id);
+      if (self && self.system) return;
+      if (!uses().includes(name)) throw new Error('This app doesn’t list "' + name + '" in "uses" in its manifest.json.');
+    };
+    return Object.freeze({
+      /** { id, provides, name, summary, version, size, memory, onDevice, update, downloading } or null when none is approved for this account. */
+      info: async (name) => { await fresh(); return hc() ? hc().info(name, rec(name)) : null; },
+
+      /** Whether the component is on this device. */
+      has: async (name) => { await fresh(); return !!(hc() && await hc().has(name, rec(name))); },
+
+      /**
+       * Where to load it from: { id, provides, name, version, base, files, cache }. The app's worker reads the files
+       * from Cache Storage (caches.open(cache), keys base + file). Fails when it isn't on the device.
+       */
+      load: async (name) => { mustUse(name); if (!hc()) throw new Error('Components work only inside LiteOS.'); await fresh(); return hc().load(name, rec(name)); },
+
+      /** Asks the person, then downloads it. -> true once it's on the device. opts.onProgress(loaded, total). */
+      get: async (name, opts) => { mustUse(name); await fresh(); return hc() ? hc().get(name, winId, opts || {}, rec(name)) : false; },
+
+      /** Every component on this device: [{ id, provides, name, version, size }] (Settings). */
+      device: async () => (hc() ? hc().device() : []),
+
+      /** Frees the space a component takes on this device (Settings). */
+      remove: async (id) => (hc() ? hc().remove(id) : undefined),
+    });
+  })();
+
+  /**
+   * Settings / theme
+   *
+   * Theme, accent, accessibility modes and text size, applied on change.
+   */
   let current = host ? host.state : { user: null, settings: {}, system: {} };
   const listeners = [];
 
@@ -840,6 +989,8 @@
   }
 
   /**
+   * Popup menu helper
+   *
    * Show a context menu at a MouseEvent or {x, y}. items: [{ label, icon, key, danger, disabled, checked, action }],
    * { label, icon, items: [...] } for a submenu, or 'sep' (see menu.js). opts: { onClose } (told once the menu goes,
    * e.g. to drop the pressed look of the button that opened it). Returns a function that closes it.
@@ -927,7 +1078,9 @@
     });
     return list;
   }
-  let fontsReady = readFontList(false).then(registerFonts);
+
+  /** A store app gets no fonts from the drive (it may not read /.apps/fonts). */
+  let fontsReady = host && host.sandboxed ? Promise.resolve([]) : readFontList(false).then(registerFonts);
   try {
     new BroadcastChannel('liteos.fonts').onmessage = () => { fontsReady = readFontList(true).then(registerFonts); };
   } catch (e) { /* no BroadcastChannel */ }
@@ -949,6 +1102,20 @@
    * window.LiteOS: the app, user, settings, open, notify, print and ready.
    */
   const LiteOS = {
+    /** The SDK's version (semver). An app's manifest "sdk" range is checked against it (App\Support\Sdk). */
+    version: SDK_VERSION,
+
+    /** The running app: { id, name, version }, or null on a page that isn't an app's. */
+    app: appInfo,
+
+    /** File-type groups by extension: { image, video, audio, text } (config liteos.kinds). */
+    kinds: Object.freeze(Object.assign({}, window.LOS_KINDS || {})),
+
+    /** The app's private data, per user (see above), or null on a page that isn't an app's. */
+    storage,
+
+    /** Runtimes, models and tools from the store (see above). */
+    components,
     device,
     inShell: !!host,
     args: Object.fromEntries(params.entries()),
@@ -1030,6 +1197,7 @@
     /** Run fn once the DOM is ready and the theme is applied. */
     ready(fn) {
       const run = async () => {
+        if (host && host.ready) await host.ready;
         if (!host) {
           try {
             const s = await q('auth.status');

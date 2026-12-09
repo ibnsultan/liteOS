@@ -1289,7 +1289,10 @@
   function dockApps() {
     const pinned = (set().pinned || []).filter((id) => window.LOS_app(id));
     const running = [...new Set([...wins.values()].map((w) => w.app.id))];
-    return pinned.concat(running.filter((id) => !pinned.includes(id))).map(window.LOS_app);
+
+    /** A window of an app the account no longer has (uninstalled from the Store) stays on the bar until it closes. */
+    const appOf = (id) => window.LOS_app(id) || [...wins.values()].find((w) => w.app.id === id).app;
+    return pinned.concat(running.filter((id) => !pinned.includes(id))).map(appOf);
   }
 
   /**
@@ -2312,6 +2315,19 @@
   }
 
   /**
+   * What a window's frame may do. LiteOS's own apps get the browser features they use. A store app's frame is
+   * sandboxed (no allow-same-origin: an opaque origin, so it can't reach the desktop, LiteOS's storage or its session,
+   * and the server sends the same sandbox with its files, AppsController::sandboxed), and gets the camera and
+   * microphone only with media.stream, the clipboard only with clipboard.
+   */
+  function frameRights(app) {
+    if (!app.sandbox) return 'allow="fullscreen; clipboard-read; clipboard-write; autoplay; picture-in-picture; encrypted-media; web-share; accelerometer; gyroscope; camera; microphone; local-fonts"';
+    const p = app.permissions || [];
+    const allow = ['fullscreen', 'autoplay', 'picture-in-picture'].concat(p.includes('media.stream') ? ['camera', 'microphone'] : [], p.includes('clipboard') ? ['clipboard-read', 'clipboard-write'] : []);
+    return 'sandbox="allow-scripts allow-forms allow-popups allow-downloads" allow="' + allow.join('; ') + '"';
+  }
+
+  /**
    * openApp
    *
    * A single-window app that is already open comes forward instead; one that takes new arguments itself
@@ -2384,7 +2400,7 @@
       '<button class="ibtn ctl" data-w="min" aria-label="Minimise">' + ICON('window.minimize', 14) + '</button>' +
       '<button class="ibtn ctl" data-w="max" aria-label="Maximise">' + ICON('window.maximize', 13) + '</button>' +
       '<button class="ibtn ctl close" data-w="close" aria-label="Close">' + ICON('window.close', 14) + '</button></div>' +
-      '<div class="win-body"><iframe title="' + esc(app.name) + '" allow="fullscreen; clipboard-read; clipboard-write; autoplay; picture-in-picture; encrypted-media; web-share; accelerometer; gyroscope; camera; microphone; local-fonts" allowfullscreen></iframe>' +
+      '<div class="win-body"><iframe title="' + esc(app.name) + '" ' + frameRights(app) + ' allowfullscreen></iframe>' +
       '<div class="win-load" role="progressbar" aria-label="Opening ' + esc(app.name) + '">' + '<span class="ld-mark" aria-hidden="true">' + appTile(app, 48) + appTile(app, 48) + '</span>' +
       '<p class="ld-text" aria-live="polite"></p><span class="ld-bar" aria-hidden="true"><i></i></span></div>' +
       '<div class="win-shield"></div></div>' +
@@ -2773,6 +2789,7 @@
    */
   function keepOf(w) {
     if (w.asleep) return w.keep || null;
+    if (w.app.sandbox) return w.sandboxKeep || null;
     try {
       const fn = w.iframe.contentWindow.LiteOS && w.iframe.contentWindow.LiteOS.win._keep;
       if (!fn) return null;
@@ -4633,6 +4650,7 @@
       if (w.asleep || w.covered) return;
       if (!w.pingAt) {
         w.pingAt = now;
+        if (w.app.sandbox) { if (window.LOS_broker) window.LOS_broker.ping(w.id); return; }
         try { w.iframe.contentWindow.postMessage({ los: 'ping' }, location.origin); } catch (e) { /* its page is elsewhere */ }
       } else if (now - w.pingAt > PING_LATE && w.responding !== false) { w.responding = false; changed = true; }
     });
@@ -4865,9 +4883,39 @@
     /** Admin/user changes made in Settings (e.g. display name) refresh shell state. */
     refreshUser(user) { if (user) { S.user = Object.assign({}, S.user, user); renderBars(); } },
     refreshSystem(sys) { if (sys) { S.system = Object.assign({}, S.system, sys); renderBars(); } },
+
+    /**
+     * The account's apps asked of the server again, after the Store installs or uninstalls one: the launcher, the
+     * taskbar, the desktop and "Open with" follow. Windows already open stay until they close.
+     */
+    async refreshApps() {
+      const list = await api('store.launcher');
+      if (!Array.isArray(list)) return;
+      window.LOS_setApps(list);
+      renderBars();
+      renderDesktopIcons();
+      if (UI.pop === 'launcher') renderLauncherBody();
+    },
+
     /** Settings › System › Power: lock the screen, or sign out (asks first when windows have unsaved changes). */
     lock() { lockScreen(); },
     signOut() { signOut(); },
+
+    /**
+     * For the broker (broker.js), which serves store apps' sandboxed pages: the window whose frame a message came
+     * from, whether a window is still open, its answer to a ping, and what its page asked to keep across a reload.
+     */
+    sandbox: {
+      find(source) {
+        for (const w of wins.values()) {
+          if (w.app.sandbox && w.iframe.contentWindow === source) return { id: w.id, app: { id: w.app.id }, args: Object.assign({}, w.args) };
+        }
+        return null;
+      },
+      has: (id) => { const w = wins.get(id); return !!(w && w.app.sandbox); },
+      responded(id) { const w = wins.get(id); if (!w) return; w.pingAt = 0; if (w.responding === false) { w.responding = true; tasksChanged(); } },
+      kept(id, value) { const w = wins.get(id); if (w && w.app.sandbox) w.sandboxKeep = value; },
+    },
   };
 
   boot();

@@ -114,7 +114,7 @@ class GuestTest extends TestCase
         $guest = $this->turnOn(['guestWeb' => false, 'guestApps' => ['notes', 'browser', 'nope']]);
         $this->actingAs($guest);
 
-        $this->assertSame(['notes', 'settings'], Capabilities::for($guest)['apps']);
+        $this->assertSame(['notes', 'store', 'settings'], Capabilities::for($guest)['apps']);
         $this->postJson('/os/net/fetch', ['url' => 'https://example.com'])->assertForbidden();
         $this->get('/apps/files')->assertForbidden();
         $this->withHeader('Sec-Fetch-Dest', 'iframe')->get('/apps/notes')->assertOk();

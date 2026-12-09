@@ -12,9 +12,11 @@
  */
 
 use App\Http\Controllers\Os\AccountController;
+use App\Http\Controllers\Os\ComponentsController;
 use App\Http\Controllers\Os\DriveController;
 use App\Http\Controllers\Os\MediaController;
 use App\Http\Controllers\Os\SettingsController;
+use App\Http\Controllers\Os\StoreController;
 use App\Http\Controllers\Os\StreamController;
 use App\Http\Controllers\Os\SystemController;
 use App\Http\Controllers\Os\TrashController;
@@ -36,8 +38,19 @@ Route::middleware('can:web')->prefix('net')->group(function () {
     StreamController::routes();
 });
 
+/** The components the account's apps may use, for any account; the rest of /components is for administrators. */
+Route::get('/components/mine', [ComponentsController::class, 'mine'])->name('components.mine');
+Route::get('/components/hashes', [ComponentsController::class, 'hashes'])->name('components.hashes');
+Route::get('/components/builds', [ComponentsController::class, 'builds'])->name('components.builds');
+Route::post('/components/choose', [ComponentsController::class, 'choose'])->name('components.choose');
+
+/** Store apps: listing and installing for any account (Packages refuses Local accounts and the guest). */
+Route::prefix('store')->group(fn () => StoreController::routes());
+
 /** Administrators only */
 Route::middleware('can:admin')->group(function () {
     Route::prefix('users')->group(fn () => UsersController::routes());
     Route::prefix('system')->group(fn () => SystemController::routes());
+    Route::prefix('components')->group(fn () => ComponentsController::routes());
+    Route::prefix('store')->group(fn () => StoreController::adminRoutes());
 });

@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * AppRegistry
  *
- * The apps LiteOS knows about, read from their manifest.json files (the package format in docs/app-platform.md).
- * Today these are the bundled apps under public/assets/apps/<id>/; installed store apps will be added here later.
+ * The apps LiteOS knows about, read from their manifest.json files (the package format): the
+ * bundled apps under public/assets/apps/<id>/, then the store apps installed on this LiteOS (App\Support\Packages),
+ * which are marked "sandbox" and run only in the browser's sandbox.
  * The shell gets them through forClient(), printed into the desktop page, so the launcher, the dock, "Open with" and
  * settings validation all read the same list. A folder with a missing or broken manifest is skipped and logged.
  */
@@ -44,6 +45,11 @@ class AppRegistry
             $apps[$manifest['id']] = $manifest;
         }
 
+        /** A store app never takes the place of a bundled one (Packages refuses such an id anyway). */
+        foreach (Packages::all() as $id => $manifest) {
+            $apps[$id] ??= $manifest;
+        }
+
         $order = array_flip(config('liteos.app_order', []));
         uasort($apps, fn (array $a, array $b) => [$order[$a['id']] ?? PHP_INT_MAX, $a['name']] <=> [$order[$b['id']] ?? PHP_INT_MAX, $b['name']]);
 
@@ -69,12 +75,15 @@ class AppRegistry
     }
 
     /**
-     * The apps as the shell's registry needs them (what the MVP's LOS_APPS held), printed into the desktop page and
+     * The apps as the shell's registry needs them (the shell's LOS_APPS), printed into the desktop page and
      * every app window, limited to what the signed-in account may open. A signed-in account sees only the apps it may
      * open (App\Support\Capabilities); /apps/<id> refuses the rest. "material" is the window's transparency and
      * "reports" the application's loaded state.
      *
-     * @return list<array{id: string, name: string, icon: string, c: list<string>, img: string, role: ?string, entry: string, exts: list<string>, size: list<int>, minSize: list<int>, chrome: string, material: string, single: bool, reports: bool, system: bool}>
+     * A store app ("sandbox") also gets the permissions and folders its manifest asks for, which the desktop's broker
+     * holds it to (public/assets/js/broker.js), and its entry is /apps/<id>, which sends the frame on to its files.
+     *
+     * @return list<array{id: string, name: string, version: string, category: string, icon: string, c: list<string>, img: string, role: ?string, entry: string, exts: list<string>, size: list<int>, minSize: list<int>, chrome: string, material: string, single: bool, reports: bool, system: bool, uses: list<string>, sandbox: bool, permissions: list<string>, folders: list<string>}>
      */
     public function forClient(?User $user = null): array
     {
@@ -83,11 +92,15 @@ class AppRegistry
         return array_values(array_map(fn (array $app) => [
             'id' => $app['id'],
             'name' => $app['name'],
+            'version' => $app['version'],
+            'category' => (string) ($app['category'] ?? ''),
+            'summary' => (string) ($app['summary'] ?? ''),
+            'author' => (string) ($app['author'] ?? ''),
             'icon' => $app['glyph'] ?? 'apps',
             'c' => $app['colors'] ?? ['#8C929C', '#5A606B'],
             'img' => $this->iconUrl($app['id']),
             'role' => $this->iconRole($app['id']),
-            'entry' => url('apps/'.$app['id']),
+            'entry' => $this->isPackage($app['id']) && empty($app['sandbox']) ? url('apps/'.$app['id'].'/'.$app['entry']) : url('apps/'.$app['id']),
             'exts' => array_values($app['opens'] ?? []),
             'size' => $app['window']['size'] ?? [960, 640],
             'minSize' => $app['window']['minSize'] ?? [360, 240],
@@ -95,8 +108,42 @@ class AppRegistry
             'material' => ($app['window']['material'] ?? '') === 'mica' ? 'mica' : 'solid',
             'single' => (bool) ($app['window']['single'] ?? false),
             'reports' => (bool) ($app['window']['reportsReady'] ?? false),
-            'system' => (bool) ($app['system'] ?? false),
+            'system' => empty($app['sandbox']) && (bool) ($app['system'] ?? false),
+            'uses' => array_values(array_filter((array) ($app['uses'] ?? []), 'is_string')),
+            'sandbox' => ! empty($app['sandbox']),
+            'permissions' => empty($app['sandbox']) ? [] : array_values(array_intersect((array) ($app['permissions'] ?? []), Packages::PERMISSIONS)),
+            'folders' => empty($app['sandbox']) ? [] : array_values(array_filter((array) ($app['folders'] ?? []), 'is_string')),
         ], $apps));
+    }
+
+    /**
+     * Whether the app is a package of static files (a store app, reverse-domain id such as co.liteos.hello), served
+     * from its folder at /apps/<id>/<file> (AppsController::file), rather than a bundled app with a Blade view.
+     */
+    public function isPackage(string $id): bool
+    {
+        return str_contains($id, '.') && $this->find($id) !== null;
+    }
+
+    /**
+     * Whether the app is a store app installed on this LiteOS (App\Support\Packages), served only in the browser's
+     * sandbox (AppsController::sandboxed).
+     */
+    public function isSandboxed(string $id): bool
+    {
+        return ! empty($this->find($id)['sandbox']);
+    }
+
+    /**
+     * The folder an app's files are in.
+     */
+    public function folder(string $id): string
+    {
+        if ($this->isSandboxed($id)) {
+            return Packages::folder($id, $this->find($id)['version']);
+        }
+
+        return $this->path.DIRECTORY_SEPARATOR.$id;
     }
 
     /**
@@ -119,6 +166,9 @@ class AppRegistry
             return app(SystemIcons::class)->url($role, $theme);
         }
         $icon = $this->find($id)['icon'] ?? 'icon.svg';
+        if ($this->isSandboxed($id)) {
+            return url('apps/'.$id.'/'.$icon).'?v='.rawurlencode($this->find($id)['version']);
+        }
 
         return asset('assets/apps/'.$id.'/'.$icon).'?v='.@filemtime($this->path.'/'.$id.'/'.$icon);
     }

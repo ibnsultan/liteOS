@@ -101,19 +101,26 @@
   const { image: IMG, video: VID, audio: AUD } = CFG.kinds;
 
   /**
+   * An app LiteOS ships has its icon in the system icon set (role app.<id>), so img follows the theme; any other app
+   * keeps the icon from its own package.
+   */
+  const withIcon = (app) => {
+    const own = app.img;
+    Object.defineProperty(app, 'img', { enumerable: true, configurable: true, get: () => (app.role && window.LOS_hasSysIcon(app.role) ? window.LOS_sysIcon(app.role) : own) });
+    return app;
+  };
+
+  /**
    * id, name, icon (glyph), c (colours, top → bottom), img (icon URL), entry (the app's page),
    * exts: file extensions it opens (first match is the default app), size: default window size,
    * chrome: 'standard' | 'custom', single: only one window at a time, system: part of the OS.
    */
-  window.LOS_APPS = CFG.apps;
-  /**
-   * An app LiteOS ships has its icon in the system icon set (role app.<id>), so img follows the theme; any other app
-   * keeps the icon from its own package.
-   */
-  window.LOS_APPS.forEach((app) => {
-    const own = app.img;
-    Object.defineProperty(app, 'img', { enumerable: true, configurable: true, get: () => (app.role && window.LOS_hasSysIcon(app.role) ? window.LOS_sysIcon(app.role) : own) });
-  });
+  window.LOS_APPS = CFG.apps.map(withIcon);
+
+  /** Replaces the list in place with the server's (after a store app is installed or uninstalled). */
+  window.LOS_setApps = function (list) {
+    window.LOS_APPS.splice(0, window.LOS_APPS.length, ...list.map(withIcon));
+  };
 
   window.LOS_app = function (id) {
     return window.LOS_APPS.find((a) => a.id === id) || null;

@@ -29,8 +29,9 @@ class SystemSettings
      *   turned on
      * - disabledApps: built-in apps switched off for every account (App\Support\Capabilities::enabledApps); system apps
      *   (Files, Settings) can't be
+     * - storeUrl: the store's catalog (App\Support\Store), such as https://store.example.com/catalog.json; null until set
      *
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>, storeUrl: string|null}
      */
     public static function defaults(): array
     {
@@ -50,13 +51,14 @@ class SystemSettings
             'usageKeepDays' => 90,
             'adminOtherDrives' => false,
             'disabledApps' => [],
+            'storeUrl' => null,
         ];
     }
 
     /**
      * Every setting, stored values over the defaults.
      *
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>, storeUrl: string|null}
      */
     public static function all(): array
     {
@@ -97,7 +99,7 @@ class SystemSettings
      * than the default storage, nor one file larger than an extraction.
      *
      * @param  array<string, mixed>  $changes
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>, storeUrl: string|null}
      *
      * @throws ValidationException
      */
@@ -154,6 +156,13 @@ class SystemSettings
                 $clean[$key] = (bool) $changes[$key];
             }
         }
+        if (array_key_exists('storeUrl', $changes)) {
+            $url = trim((string) $changes['storeUrl']);
+            if ($url !== '' && (! filter_var($url, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $url) || mb_strlen($url) > 500)) {
+                throw ValidationException::withMessages(['storeUrl' => 'Enter the store’s catalog address, starting with http:// or https://.']);
+            }
+            $clean['storeUrl'] = $url === '' ? null : $url;
+        }
         if (array_key_exists('disabledApps', $changes)) {
             $clean['disabledApps'] = Capabilities::cleanDisabledApps($changes['disabledApps']);
         }
@@ -176,13 +185,19 @@ class SystemSettings
     }
 
     /**
-     * Stores values as they are (no validation), for setup and the importer.
+     * Stores values as they are (no validation), for setup and the importer. A null value removes the stored one, so
+     * the default applies again.
      *
      * @param  array<string, mixed>  $values
      */
     public static function put(array $values): void
     {
         foreach ($values as $key => $value) {
+            if ($value === null) {
+                SystemSetting::query()->where('key', $key)->delete();
+
+                continue;
+            }
             SystemSetting::query()->updateOrCreate(['key' => $key], ['value' => $value]);
         }
     }

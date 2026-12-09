@@ -25,7 +25,9 @@ class ClientConfig
             /** Just finished first-run setup: the desktop greets the new administrator (flashed by SetupController). */
             'welcome' => (bool) session('welcome', false),
             'apps' => app(AppRegistry::class)->forClient(auth()->user()),
-            // the Guest account keeps its files and settings in this browser (public/guest-sw.js), up to this many bytes
+            'components' => auth()->user() ? Components::forClient(auth()->user()) : [],
+
+            /** The Guest account keeps its files and settings in this browser (guest-sw.js). */
             'guest' => (bool) auth()->user()?->isGuest(),
 
             /**
