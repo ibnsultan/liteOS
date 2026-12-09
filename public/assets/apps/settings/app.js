@@ -116,6 +116,9 @@ LiteOS.ready((OS) => {
     ['accessibility/keyboard', 'Keyboard', 'settings.keyboard', 'Focus outline, shortcuts'],
   ];
   const PAGES = Object.fromEntries(PAGE_LIST.map(([id, title, icon, sub]) => [id, { id, title, icon, sub }]));
+  /** One paired Bluetooth device (the cog on Devices). Its title is the device's name (render); not searchable. */
+  const BT_DEV = 'bluetooth/devices/device';
+  PAGES[BT_DEV] = { id: BT_DEV, title: 'Device', icon: 'settings.bluetooth' };
   const parentOf = (id) => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : null);
   const NAV = ['home', 'system', 'bluetooth', 'network', 'personalisation', 'apps', 'accounts', 'time', 'accessibility'];
   /** Pages that need a capability; a page's subpages need it too (network covers network/wifi). */
@@ -144,6 +147,8 @@ LiteOS.ready((OS) => {
   const openExp = new Set();
   /** Loaded per page: usage, trash, users, system; device: net, audio, bt, disp, input, time, info, drives, wifi. */
   const data = {};
+  /** Bluetooth: the device the device page shows, the device whose Forget asks once more, the open Add dialog. */
+  const bt = { mac: '', armed: '', add: null };
 
   /*
   |--------------------------------------------------------------------------
@@ -482,16 +487,36 @@ LiteOS.ready((OS) => {
 
     'bluetooth/devices'() {
       const off = why('bluetooth');
-      const bt = data.bt;
+      const s = data.bt;
       return bridgeInfo(['bluetooth']) +
-        rows(row({ icon: 'settings.bluetooth', title: 'Add a device', sub: 'Pair a headset, keyboard, mouse or speaker', off, ctl: '<button class="btn btn-primary" data-act="bt-add"' + (off ? ' disabled' : '') + '>Add device</button>' })) +
-        h('Paired devices') +
+        rows(row({ icon: 'settings.bluetooth', title: 'Add a device', sub: 'Pair a headset, keyboard, mouse or speaker', off, ctl: '<button class="btn btn-primary" data-act="bt-add"' + (off || (s && !s.powered) ? ' disabled' : '') + '>Add device</button>' })) +
+        h('Your devices') +
         (off ? rows(row({ icon: 'settings.bluetooth', title: 'Bluetooth devices', off }))
-          : !bt ? rows(row({ title: 'Loading…' }))
-            : bt.devices.length ? rows(...bt.devices.map((d) => row({ icon: btIcon(d), title: esc(d.name), sub: d.connected ? 'Connected' : 'Paired',
-              ctl: '<button class="btn" data-bt-connect="' + esc(d.mac) + '" data-on="' + (d.connected ? '0' : '1') + '">' + (d.connected ? 'Disconnect' : 'Connect') + '</button>' +
-                '<button class="icon-btn" data-bt-more="' + esc(d.mac) + '" aria-label="More for ' + esc(d.name) + '">' + G('more') + '</button>' })))
-              : rows(row({ title: 'No paired devices', sub: 'Turn on the device and put it in pairing mode, then choose Add device.' })));
+          : !s ? rows(row({ title: 'Loading…' }))
+            : !s.powered ? rows(row({ icon: 'settings.bluetooth', title: 'Bluetooth is off', sub: 'Turn it on in Bluetooth & devices to use your devices.' }))
+              : s.devices.length ? rows(...s.devices.map(btRow))
+                : rows(row({ title: 'No devices yet', sub: 'Add a keyboard, mouse, headset or speaker.' })));
+    },
+
+    /** One device: connect, Connect automatically, Forget (the bin asks once more), and what it is. */
+    [BT_DEV]() {
+      const s = data.bt;
+      const d = s && s.devices.find((x) => x.mac === bt.mac);
+      if (!d) return rows(row({ title: s ? 'This device isn’t paired any more' : 'Loading…', sub: s ? 'It was forgotten, here or in LiteLink’s Settings.' : '' }));
+      const mac = esc(d.mac);
+      const armed = bt.armed === d.mac;
+      const autoOk = !!LL && typeof LL.bluetooth.setAutoConnect === 'function';
+      return rows(
+        row({ title: 'Connection', sub: d.busy || d.error ? btStatus(d) : d.connected ? 'Ready to use' : 'Turn it on and bring it close, then connect',
+          ctl: d.busy ? '<span class="st-spin" role="status" aria-label="Working"></span>'
+            : '<button class="btn" data-bt-connect="' + mac + '" data-on="' + (d.connected ? '0' : '1') + '">' + (d.connected ? 'Disconnect' : 'Connect') + '</button>' }),
+        row({ title: 'Connect automatically', sub: autoOk ? 'When it’s on and nearby' : 'Needs a newer LiteLink', ctl: sw(d.autoConnect !== false, ' data-bt-auto="' + mac + '"', 'Connect automatically', !autoOk) }),
+        row({ title: armed ? 'Forget ' + esc(d.name) + '?' : 'Forget this device', sub: armed ? 'Click the bin again to forget it' : 'Pair it again to use it',
+          ctl: '<button class="icon-btn st-bin' + (armed ? ' armed' : '') + '" data-bt-forget="' + mac + '" aria-label="Forget ' + esc(d.name) + '" title="Forget">' + G('trash', 18) + '</button>' })) +
+        h('Details') +
+        rows(row({ title: 'Type', ctl: esc(BT_KIND[d.kind] || 'Other') }),
+          row({ title: 'Address', ctl: '<span class="selectable">' + mac + '</span>' }),
+          d.battery != null ? row({ title: 'Battery', ctl: esc(d.battery + '%') }) : '');
     },
 
     'bluetooth/usb'() {
@@ -885,6 +910,25 @@ LiteOS.ready((OS) => {
       ctl: '<button class="btn" data-launch="files" data-args="device">Open in Files</button><button class="btn" data-eject="' + esc(d.id) + '">Eject</button>' });
   }
   const btIcon = (d) => ({ audio: 'device.headphones', headset: 'device.headphones', headphones: 'device.headphones', keyboard: 'device.keyboard', mouse: 'device.mouse', phone: 'device.phone' })[d.kind] || 'settings.bluetooth';
+  const BT_KIND = { headset: 'Headset', headphones: 'Headphones', speaker: 'Speaker', keyboard: 'Keyboard', mouse: 'Mouse', phone: 'Phone', computer: 'Computer', gamepad: 'Game controller' };
+  /** A paired device's state in a few words (HTML): what it's doing, why it last failed, or connected / not. */
+  function btStatus(d) {
+    if (d.busy) {
+      const w = ({ connecting: 'Connecting…', disconnecting: 'Disconnecting…', pairing: 'Pairing…' })[d.busy.what] || 'Working…';
+      return w + (d.busy.what === 'connecting' && d.busy.attempt > 1 ? ' (try ' + d.busy.attempt + ' of 3)' : '');
+    }
+    if (d.error) return '<span class="st-bad">' + esc(d.error) + '</span>';
+    return d.connected ? 'Connected' + (d.battery != null ? ' · battery ' + d.battery + '%' : '') : 'Not connected';
+  }
+  /** A paired device on Devices: the row connects or disconnects it; a separator, then the cog opens its page. */
+  function btRow(d) {
+    const mac = esc(d.mac);
+    return '<div class="st-row link st-btrow" role="button" tabindex="0" data-bt-toggle="' + mac + '"' +
+      (d.busy ? ' aria-busy="true"' : ' title="' + (d.connected ? 'Disconnect' : 'Connect') + '"') + '>' +
+      '<span class="st-ic">' + ico(btIcon(d)) + '</span><span class="st-tx"><b>' + esc(d.name) + '</b><small>' + btStatus(d) + '</small></span>' +
+      '<span class="st-ctl">' + (d.busy ? '<span class="st-spin" role="status" aria-label="Working"></span>' : '') +
+      '<span class="st-vsep"></span><button class="icon-btn st-cog" data-bt-dev="' + mac + '" aria-label="Settings for ' + esc(d.name) + '" title="Settings">' + G('tb-cog', 18) + '</button></span></div>';
+  }
   const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !st().clock24 });
   const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } };
   function langName() {
@@ -1009,6 +1053,10 @@ LiteOS.ready((OS) => {
     const el = $('#page');
     const scroll = el.scrollTop;
     const view = views[page] || views.home;
+    if (page === BT_DEV) {
+      const d = data.bt && data.bt.devices.find((x) => x.mac === bt.mac);
+      PAGES[BT_DEV].title = d ? d.name : 'Device';
+    }
     el.innerHTML = '<div class="st-inner">' + header(page) + view() + '</div>';
     el.scrollTop = scroll;
     OS.win.setTitle('Settings');
@@ -1211,26 +1259,100 @@ LiteOS.ready((OS) => {
   }
   async function refreshUsers() { data.users = await OS.api('users.list', undefined, {}); render(); }
 
-  /** Bluetooth › Add device: scan, then pair the one picked. */
-  async function addBluetooth() {
-    const dlg = dialog('Add a device', '<p class="hint">Make sure the device is on and in pairing mode.</p><div class="st-scan">' + ico('settings.bluetooth', 20) + '<span>Looking for devices…</span></div>', '', () => {});
-    try {
-      const found = await LL.bluetooth.scan();
-      if (!dlg.el.open) return;
-      $('.st-scan', dlg.el).outerHTML = found.length
-        ? '<div class="st-scanlist">' + found.map((d) => '<button type="button" class="st-scanrow" data-mac="' + esc(d.mac) + '" data-name="' + esc(d.name || d.mac) + '">' + ico('settings.bluetooth', 20) + '<span>' + esc(d.name || d.mac) + '</span></button>').join('') + '</div>'
-        : '<div class="st-scan"><span>No devices found. Put the device in pairing mode and try again.</span></div>';
-      dlg.el.querySelectorAll('[data-mac]').forEach((b) => b.addEventListener('click', async () => {
-        b.disabled = true;
-        b.querySelector('span').textContent = 'Pairing…';
-        try {
-          await LL.bluetooth.pair(b.dataset.mac);
-          dlg.close();
-          OS.notify((b.dataset.name || 'The device') + ' is ready to use.', { type: 'success', title: 'Device paired' });
-          data.bt = await LL.bluetooth.state(); render();
-        } catch (e) { $('.err', dlg.el).textContent = e.message; b.disabled = false; b.querySelector('span').textContent = 'Try again'; }
-      }));
-    } catch (e) { if (dlg.el.open) $('.err', dlg.el).textContent = e.message; }
+  /**
+   * Bluetooth › Add device. A live search (LiteLink.bluetooth.search): devices show up as they're found, through
+   * "bluetooth" events. The turning icon stops the search, and starts it again. Clicking a device pairs and connects
+   * it while the others wait; a code, when the device has one, is shown in LiteLink's own window, never here.
+   * An older LiteLink without search() gets one 8-second scan() per search.
+   */
+  function addBluetooth() {
+    const live = typeof LL.bluetooth.search === 'function';
+    const d = $('#dlg');
+    const prev = document.activeElement;
+    const ui = { pairing: '', err: '', scanning: false, found: [] };
+    d.innerHTML = '<div class="st-btadd"><div class="st-btadd-h"><div class="grow"><h2 class="dlg-title" id="dlg-title">Add a device</h2>' +
+      '<p class="hint">Put the device in pairing mode, then click it.</p></div>' +
+      '<button type="button" class="icon-btn st-btsearch" data-bt-search>' + G('reload', 18) + '</button></div>' +
+      '<div class="st-btlist" aria-live="polite"></div><div class="err"></div>' +
+      '<div class="dlg-actions"><button type="button" class="btn" data-x>Close</button></div></div>';
+    const list = $('.st-btlist', d);
+    const spin = $('[data-bt-search]', d);
+    const searching = () => (live ? !!(data.bt && data.bt.discovering) : ui.scanning);
+
+    function close() {
+      bt.add = null;
+      d.removeEventListener('click', onClick);
+      if (live && searching()) LL.bluetooth.search(false).catch(() => {});
+      if (d.open) d.close();
+      d.innerHTML = '';
+      if (prev && prev.focus) prev.focus();
+    }
+    function update() {
+      const s = data.bt;
+      const on = searching();
+      spin.classList.toggle('spinning', on);
+      spin.title = on ? 'Stop searching' : 'Search again';
+      spin.setAttribute('aria-label', spin.title);
+      spin.disabled = !!ui.pairing || (s && !s.powered);
+      const found = live ? (s && s.nearby) || [] : ui.found;
+      const empty = (t, sub, busy) => '<div class="st-btempty">' + (busy ? '<span class="st-spin"></span>' : ico('settings.bluetooth', 24)) +
+        '<b>' + t + '</b><small>' + sub + '</small></div>';
+      if (s && !s.powered) list.innerHTML = empty('Bluetooth is off', 'Turn Bluetooth on to add a device.');
+      else if (!found.length && !ui.pairing) list.innerHTML = on ? empty('Looking for devices…', 'Put the device in pairing mode.', true)
+        : empty('No devices found', 'Put the device in pairing mode, then search again.');
+      else {
+        list.innerHTML = found.map((x) => {
+          const busy = ui.pairing === x.mac;
+          const sub = busy ? (s && s.pairing === x.mac ? 'Pairing… If a code appears, check it in the LiteLink window' : 'Pairing…')
+            : ({ strong: 'Strong signal', good: 'Good signal', weak: 'Weak signal' })[x.signal] || '';
+          return '<button type="button" class="st-btfound' + (busy ? ' busy' : '') + '" data-mac="' + esc(x.mac) + '" data-name="' + esc(x.name || x.mac) + '"' +
+            (ui.pairing && !busy ? ' disabled' : '') + '>' + ico(btIcon(x), 20) + '<span class="st-tx"><b>' + esc(x.name || x.mac) + '</b>' +
+            (sub ? '<small>' + sub + '</small>' : '') + '</span>' + (busy ? '<span class="st-spin"></span>' : '') + '</button>';
+        }).join('');
+      }
+      $('.err', d).textContent = ui.err;
+    }
+    async function search(go) {
+      ui.err = '';
+      if (live) {
+        try { await LL.bluetooth.search(go); } catch (e) { ui.err = e.message; }
+        data.bt = await LL.bluetooth.state().catch(() => data.bt);
+        if (bt.add) update();
+        return;
+      }
+      if (!go || ui.scanning) return;
+      ui.scanning = true; ui.found = []; update();
+      try { ui.found = await LL.bluetooth.scan(); } catch (e) { ui.err = e.message; }
+      ui.scanning = false;
+      if (bt.add) update();
+    }
+    async function pair(b) {
+      ui.pairing = b.dataset.mac; ui.err = ''; update();
+      try {
+        await LL.bluetooth.pair(b.dataset.mac);
+        close();
+        OS.notify(b.dataset.name + ' is ready to use.', { type: 'success', title: 'Device paired' });
+        data.bt = await LL.bluetooth.state().catch(() => data.bt);
+        redraw();
+      } catch (e) {
+        ui.pairing = ''; ui.err = e.message;
+        if (bt.add) update();
+      }
+    }
+
+    function onClick(e) {
+      if (e.target.closest('[data-x]')) { close(); return; }
+      if (e.target.closest('[data-bt-search]')) { search(!searching()); return; }
+      const b = e.target.closest('.st-btfound');
+      if (b && !b.disabled && !ui.pairing) pair(b);
+    }
+    d.addEventListener('click', onClick);
+    d.oncancel = (e) => { e.preventDefault(); if (!ui.pairing) close(); };
+    bt.add = { update };
+    update();
+    d.showModal();
+    $('[data-x]', d).focus();
+    search(true);
   }
 
   /** The test page (testpage.js): a one-page PDF of colour, detail, alignment and size checks, sent as it is. */
@@ -1303,6 +1425,13 @@ LiteOS.ready((OS) => {
   async function devCall(fn, failTitle) {
     try { return await fn(); } catch (e) { OS.notify(e.message, { type: 'error', title: failTitle }); return null; }
   }
+  /** A device row clicked: connect it, or disconnect it when it's connected. A failure shows in the row. */
+  async function btToggle(mac) {
+    const d = (data.bt && data.bt.devices || []).find((x) => x.mac === mac);
+    if (!d || d.busy) return;
+    try { await LL.bluetooth.connect(mac, !d.connected); } catch (e) { if (!('error' in d)) OS.notify(e.message, { type: 'error', title: d.connected ? 'Couldn’t disconnect' : 'Couldn’t connect' }); }
+    data.bt = await devCall(() => LL.bluetooth.state(), 'Couldn’t read Bluetooth') || data.bt; render();
+  }
   const setVolume = util.debounce((key, v) => devCall(() => LL.audio.set({ [key]: v }).then((a) => { data.audio = a; }), 'Couldn’t change the volume'), 150);
   const saveRange = util.debounce((key, v) => save({ [key]: v }), 200);
 
@@ -1337,10 +1466,16 @@ LiteOS.ready((OS) => {
    * A picture on a USB stick (LiteLink device) chosen as the background is copied into Pictures first: the stick won't
    * always be there.
    */
+  document.addEventListener('keydown', (e) => {
+    const r = e.target.closest && e.target.closest('[data-bt-toggle]');
+    if (r && e.target === r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); btToggle(r.dataset.btToggle); }
+  });
   document.addEventListener('click', async (e) => {
     if (e.target.closest('#found .st-hit')) { pickFound(+e.target.closest('.st-hit').dataset.hit); return; }
     const goRowEl = e.target.closest('[data-go-row]');
     const b = e.target.closest('button');
+    const btEl = e.target.closest('[data-bt-toggle]');
+    if (!b && btEl) { btToggle(btEl.dataset.btToggle); return; }
     if (!b && goRowEl && !goRowEl.classList.contains('off')) { go(goRowEl.dataset.goRow); return; }
     if (!b || b.disabled) return;
     if (b.classList.contains('st-combo')) { if (flyout && flyout.btn === b) closeCombo(); else openCombo(b); return; }
@@ -1420,16 +1555,23 @@ LiteOS.ready((OS) => {
       data.bt = await devCall(() => LL.bluetooth.state(), 'Couldn’t read Bluetooth') || data.bt; render();
       return;
     }
-    if (b.dataset.btMore) {
-      const mac = b.dataset.btMore;
-      const d = (data.bt && data.bt.devices || []).find((x) => x.mac === mac);
-      const r = b.getBoundingClientRect();
-      OS.menu([{ label: 'Remove device', icon: 'trash', danger: true, action: async () => {
-        const ok = await OS.dialog.confirm({ title: 'Remove ' + (d ? d.name : 'this device') + '?', message: 'You’ll need to pair it again to use it.', okLabel: 'Remove', danger: true });
-        if (!ok) return;
-        await devCall(() => LL.bluetooth.remove(mac), 'Couldn’t remove the device');
-        data.bt = await devCall(() => LL.bluetooth.state(), 'Couldn’t read Bluetooth') || data.bt; render();
-      } }], { x: r.right - 210, y: r.bottom + 4 });
+    if (b.dataset.btDev) { bt.mac = b.dataset.btDev; bt.armed = ''; go(BT_DEV); return; }
+    if (b.dataset.btAuto) {
+      const d = (data.bt && data.bt.devices || []).find((x) => x.mac === b.dataset.btAuto);
+      b.disabled = true;
+      await devCall(() => LL.bluetooth.setAutoConnect(b.dataset.btAuto, !(d && d.autoConnect !== false)), 'Couldn’t change Connect automatically');
+      data.bt = await devCall(() => LL.bluetooth.state(), 'Couldn’t read Bluetooth') || data.bt; render();
+      return;
+    }
+    if (b.dataset.btForget) {
+      const mac = b.dataset.btForget;
+      if (bt.armed !== mac) { bt.armed = mac; render(); return; }
+      b.disabled = true;
+      const ok = await devCall(() => LL.bluetooth.remove(mac).then(() => true), 'Couldn’t forget the device');
+      bt.armed = '';
+      data.bt = await devCall(() => LL.bluetooth.state(), 'Couldn’t read Bluetooth') || data.bt;
+      if (ok && page === BT_DEV) { go('bluetooth/devices', true); return; }
+      render();
       return;
     }
     if (b.dataset.dev === 'bt-power') {
@@ -1706,6 +1848,13 @@ LiteOS.ready((OS) => {
       if (!caps) { redraw(); return; }
       if (caps.audio) LL.on('audio', (a) => { data.audio = a; if (page === 'system/sound' && !document.activeElement.matches('.st-range')) redraw(); });
       if (caps.network) LL.on('network', (n) => { data.net = n; if (page === 'home' || page.startsWith('network')) redraw(); });
+      if (caps.bluetooth) {
+        LL.on('bluetooth', (b) => {
+          data.bt = b;
+          if (bt.add) bt.add.update();
+          if (page === 'home' || page.startsWith('bluetooth')) redraw();
+        });
+      }
       if (caps.storage) {
         const drives = async () => { data.drives = await LL.storage.list().catch(() => data.drives); if (page === 'bluetooth/usb' || page === 'system/storage') redraw(); };
         ['device-added', 'device-removed', 'device-ejected'].forEach((n) => LL.on(n, drives));
