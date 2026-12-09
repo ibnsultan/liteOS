@@ -114,12 +114,16 @@ LiteOS.ready((OS) => {
     list: (p) => OS.fs.list(toOs(p)).then(many),
     read: (p, opts) => OS.fs.read(toOs(p), opts),
     write: (p, text, opts) => OS.fs.write(toOs(p), text, opts),
+    writeBase64: (p, base64, opts) => OS.fs.writeBase64(toOs(p), base64, opts),
     mkdir: (p) => OS.fs.mkdir(toOs(p)),
     rename: (p, name) => OS.fs.rename(toOs(p), name),
     move: (paths, dest) => OS.fs.move([].concat(paths).map(toOs), toOs(dest)).then(many),
     copy: (paths, dest) => OS.fs.copy([].concat(paths).map(toOs), toOs(dest)).then(many),
     remove: (paths) => OS.fs.remove([].concat(paths).map(toOs)),
     readBlob: (p) => OS.fs.readBlob(toOs(p)),
+    tree: (p, opts) => OS.fs.tree(toOs(p), opts),
+    bundle: (p, files) => OS.fs.bundle(toOs(p), files),
+    writeMany: (p, files) => OS.fs.writeMany(toOs(p), files),
     rawUrl: (p, download) => OS.fs.rawUrl(toOs(p), download),
     upload: (dir, files) => OS.fs.upload(toOs(dir), files).then(many),
     usage: () => OS.fs.usage(),
@@ -197,7 +201,25 @@ LiteOS.ready((OS) => {
       tildeNames: ownerNames,
       env: { USER: userName() },
       onExit: () => closeTab(t),
-      extra: { users: { help: ['users', 'List the accounts whose files you may open (administrators)'], fn: usersCommand } },
+      extra: {
+        users: { help: ['users', 'List the accounts whose files you may open (administrators)'], fn: usersCommand },
+        python: window.LOS_pythonCommand({
+          OS: Object.assign({}, OS, { fs: FS }),
+          input: t.input,
+          prompt: $('.prompt', el),
+          out: $('.term-log', el),
+          scroller: $('.tm-scroll', el),
+          resolve: (arg, sh) => window.LOS_shell.normalize(arg.startsWith('/') ? arg : (sh.cwd === '/' ? '/' : sh.cwd + '/') + arg),
+        }),
+        php: window.LOS_phpCommand({
+          OS: Object.assign({}, OS, { fs: FS }),
+          resolve: (arg, sh) => window.LOS_shell.normalize(arg.startsWith('/') ? arg : (sh.cwd === '/' ? '/' : sh.cwd + '/') + arg),
+        }),
+        composer: window.LOS_composerCommand({
+          OS: Object.assign({}, OS, { fs: FS }),
+          resolve: (arg, sh) => window.LOS_shell.normalize(arg.startsWith('/') ? arg : (sh.cwd === '/' ? '/' : sh.cwd + '/') + arg),
+        }),
+      },
       outside: 'That’s outside your drive: ',
       noRoot: 'Your drive isn’t available.',
       history,
@@ -388,6 +410,7 @@ LiteOS.ready((OS) => {
     else if (e.ctrlKey && !e.shiftKey && (k === '=' || k === '+')) { e.preventDefault(); textSize(1); }
     else if (e.ctrlKey && !e.shiftKey && k === '-') { e.preventDefault(); textSize(-1); }
     else if (e.ctrlKey && !e.shiftKey && k === '0') { e.preventDefault(); textSize(0); }
+    else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'l' && !e.defaultPrevented && e.target !== sIn) { e.preventDefault(); if (active) active.shell.clear(); }
     else if (e.ctrlKey && k === 'tab' && tabs.length > 1) { e.preventDefault(); const i = tabs.indexOf(active); show(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]); }
   });
 

@@ -422,9 +422,43 @@
     return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
   }
 
+  /** Web addresses in a line of output: http(s) up to a space, without a closing bracket or full stop after it. */
+  const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+
+  /** A line's text, with each web address in it a link (span.term-link) that Ctrl+click (Cmd+click on a Mac) opens. */
+  function linkify(d, text) {
+    let at = 0;
+    let m;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(text))) {
+      let url = m[0].replace(/[.,;:!?]+$/, '');
+      while (/[)\]}]$/.test(url) && (url.split(/[([{]/).length < url.split(/[)\]}]/).length)) url = url.slice(0, -1);
+      if (m.index > at) d.appendChild(document.createTextNode(text.slice(at, m.index)));
+      const a = document.createElement('span');
+      a.className = 'term-link';
+      a.dataset.url = url;
+      a.title = 'Follow link (' + (MAC ? 'Cmd' : 'Ctrl') + ' + click)';
+      a.textContent = url;
+      d.appendChild(a);
+      at = m.index + url.length;
+      URL_RE.lastIndex = at;
+    }
+    if (at < text.length) d.appendChild(document.createTextNode(text.slice(at)));
+  }
+
   function create(o) {
     const OS = o.OS;
     const out = o.out;
+
+    /** Ctrl+click (Cmd+click on a Mac) on a web address opens it in the LiteOS Browser, as in a desktop terminal. */
+    out.addEventListener('click', (e) => {
+      const link = e.target.closest && e.target.closest('.term-link');
+      if (!link || !(MAC ? e.metaKey : e.ctrlKey)) return;
+      e.preventDefault();
+      const open = (OS && OS.open) || (window.LiteOS && window.LiteOS.open);
+      if (open) open('browser', { url: link.dataset.url, newTab: '1' });
+    });
     const input = o.input;
     const scroller = o.scroller || out;
     const extra = o.extra || {};
@@ -492,10 +526,11 @@
       printed++;
       const d = document.createElement('div');
       d.className = 'term-line' + (cls ? ' ' + cls : '');
-      d.textContent = text;
+      linkify(d, String(text));
       out.appendChild(d);
       const keep = maxLog();
       while (out.childNodes.length > keep) out.firstChild.remove();
+      scroll();
       return d;
     }
 
@@ -561,7 +596,15 @@
         d.appendChild(s);
       });
     }
-    function scroll() { scroller.scrollTop = scroller.scrollHeight; }
+
+    /**
+     * Output follows the end of the log while the reader is at the end. Scrolled up to read, nothing moves until they
+     * scroll back down or press Enter.
+     */
+    let following = true;
+    scroller.addEventListener('scroll', () => { following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 32; }, { passive: true });
+    function scroll() { if (following) scroller.scrollTop = scroller.scrollHeight; }
+    function follow() { following = true; scroller.scrollTop = scroller.scrollHeight; }
 
     function resolve(arg) {
       const r = root();
@@ -1123,9 +1166,60 @@
 
     /** A line or script is running: Ctrl+C stops it, between commands too. */
     let running = false;
+
+    /**
+     * While a line runs, its prompt is hidden and Enter doesn't start another (what's typed waits in the line), as in
+     * a terminal on a desktop. A command that reads the line itself (python's prompt) shows its own prompt.
+     */
+    let hint = null;
+
+    /**
+     * Marks a line as running or not. While it runs the prompt is taken out of the line altogether, so the caret of
+     * what's typed meanwhile sits at the start, not after an empty gap.
+     */
+    function setRunning(on) {
+      running = on;
+      if (o.prompt) o.prompt.style.display = on ? 'none' : '';
+      if (on) { if (hint === null) hint = input.placeholder; input.placeholder = ''; } else if (hint !== null) { input.placeholder = hint; hint = null; }
+      spinner(on);
+    }
+
+    /**
+     * While a line runs, a spinner takes the prompt's place: a square of braille dots with one missing, the gap going
+     * round like a snake chasing its tail. It shows only after a moment, so a quick command doesn't flicker, hides
+     * while a command shows its own prompt (python's >>>), and stands still for reduced motion.
+     */
+    const SPIN = ['⣷', '⣯', '⣟', '⡿', '⢿', '⣻', '⣽', '⣾'];
+    let spinEl = null;
+    let spinTimer = 0;
+    let spinDelay = 0;
+    function spinner(on) {
+      clearTimeout(spinDelay);
+      clearInterval(spinTimer);
+      if (spinEl) spinEl.hidden = true;
+      if (!on || !o.prompt || !o.prompt.parentNode) return;
+      spinDelay = setTimeout(() => {
+        if (!running) return;
+        if (!spinEl) {
+          spinEl = document.createElement('span');
+          spinEl.className = 'term-spin';
+          spinEl.setAttribute('aria-hidden', 'true');
+          spinEl.style.cssText = 'color: var(--muted); user-select: none; flex: none;';
+          o.prompt.parentNode.insertBefore(spinEl, o.prompt);
+        }
+        const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let i = 0;
+        const tick = () => {
+          spinEl.hidden = !running || o.prompt.style.display !== 'none';
+          spinEl.textContent = SPIN[still ? 0 : i++ % SPIN.length];
+        };
+        tick();
+        if (!still) spinTimer = setInterval(tick, 90);
+      }, 250);
+    }
     async function exec(line, quiet) {
-      running = true;
-      try { await execLine(line, quiet); } finally { running = false; }
+      setRunning(true);
+      try { await execLine(line, quiet); } finally { setRunning(false); }
     }
     async function execLine(line, quiet) {
       const r = root();
@@ -1282,8 +1376,8 @@
 
     /** A script typed or kept in a file, run in this shell without echoing (the start-up file). */
     async function execText(text, label) {
-      running = true;
-      try { await execScript(text, label); } finally { running = false; }
+      setRunning(true);
+      try { await execScript(text, label); } finally { setRunning(false); }
     }
     async function execScript(text, label) {
       printed = 0;
@@ -1382,6 +1476,8 @@
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
+        if (running) return;
+        follow();
         const line = input.value;
         input.value = '';
         keep(line);
@@ -1423,6 +1519,9 @@
       el: o.el,
       get cwd() { return cwd; },
       get busy() { return busy || running; },
+
+      /** True once Ctrl+C stopped what is running, until the next line starts (a long command can stop its own work). */
+      get cancelled() { return cancelled; },
       history,
       print,
       refresh() { root(); renderPrompt(); },

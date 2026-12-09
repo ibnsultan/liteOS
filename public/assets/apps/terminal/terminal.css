@@ -33,6 +33,8 @@ body { margin: 0; background: var(--page); color: var(--text); overflow: hidden;
 .term-line.file, .term-line .file { color: #2B7A4B; }
 :root[data-theme="dark"] .term-line.file, :root[data-theme="dark"] .term-line .file { color: #7CCB98; }
 .term-line.sys { color: var(--muted); }
+.term-link { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+.term-link:hover { text-decoration-color: currentColor; cursor: pointer; }
 /* diff: lines taken out and put in */
 .term-line.del { color: #B42318; }
 .term-line.add { color: #2B7A4B; }

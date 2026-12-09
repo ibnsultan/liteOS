@@ -27,5 +27,9 @@
     "material": "mica",
     "single": true
   },
-  "permissions": []
+  "permissions": [],
+  "uses": [
+    "runtime.python",
+    "runtime.php"
+  ]
 }
