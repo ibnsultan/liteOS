@@ -1,23 +1,14 @@
-/*
-|--------------------------------------------------------------------------
-| LiteOS PDF Viewer
-|--------------------------------------------------------------------------
-|
-| Reading PDFs with pdf.js (Mozilla, Apache-2.0), vendored in public/assets/vendor/pdfjs-<version>/ by
-| `npm run vendor` and loaded with import() the first time a PDF opens.
-|
-| A PDF on the drive is read by its raw URL, which the server answers in byte ranges, so pdf.js fetches only what the
-| pages on screen need. pdf.js's own viewer component (PDFViewer) draws the pages near the screen with their text
-| layer, finds text and follows links; this file is the window around it: the toolbar, the side pane (thumbnails and
-| outline), the find bar, zoom, printing, the start screen with the recent list, and the password dialog.
-|
-| JavaScript inside PDFs never runs (no scripting manager); links to the web ask first and open in Browser.
-| Reading colours (Original, Dark, Sepia) and read aloud (the browser's own voices, each word marked as it is said)
-| are below the presentation code. A PDF pdf.js refuses (cut short, its table of objects gone) is rebuilt from the
-| objects that are whole (repairPdf); damaged and scanned PDFs say so in a note over the pages.
-| What it keeps (the recent list, each file's last page and zoom) is in /.apps/pdf/state.json.
-|
-*/
+/**
+ * PDF Viewer
+ *
+ * Reads PDFs with pdf.js (Mozilla, Apache-2.0), vendored in public/assets/vendor/pdfjs-<version>/ by `npm run vendor`
+ * and loaded with import() the first time a PDF opens. A PDF on the drive is read by its raw URL, which the server
+ * answers in byte ranges, so pdf.js fetches only what the pages on screen need. pdf.js's own viewer component
+ * (PDFViewer) draws the pages with their text layer, finds text and follows links; this file is the window around it.
+ *
+ * JavaScript inside PDFs never runs (no scripting manager); links to the web ask first and open in Browser. What it
+ * keeps (the recent list, each file's last page and zoom) is in /.apps/pdf/state.json.
+ */
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -25,6 +16,7 @@ LiteOS.ready((OS) => {
   const esc = U.escape;
   const $ = (s, el) => (el || document).querySelector(s);
   const PDFJS = window.LOS_BASE + 'assets/vendor/pdfjs-6.5.438/';
+
   /** Where links to other files on the drive point (an address that is never fetched: clicks on it are caught). */
   const DRIVE_BASE = location.origin + '/__drive__';
   const STATE_DIR = '/.apps/pdf';
@@ -34,11 +26,11 @@ LiteOS.ready((OS) => {
   const ZOOMS = [0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
   if (OS.inShell) document.documentElement.classList.add('in-shell');
 
-  /*
-  |--------------------------------------------------------------------------
-  | Glyphs (in-app toolbar icons, LiteOS's line style)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Glyphs (in-app toolbar icons, LiteOS's line style)
+   *
+   * Line icon paths for the toolbar, the find bar, undo, redo and tool options.
+   */
   const P = window.LOS_ICON_PATHS || {};
   Object.assign(P, {
     'pv-side': 'M4 4h16v16H4z M9 4v16',
@@ -116,11 +108,11 @@ LiteOS.ready((OS) => {
   $('[data-act="find-next"]').innerHTML = ico('pv-down', 15);
   $('[data-act="find-close"]').innerHTML = ico('pv-x', 14);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Title bar (chrome: custom)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Title bar (chrome: custom)
+   *
+   * The app icon and drag region of the title bar, and the window's title.
+   */
   (function titleBar() {
     const img = OS.sysIcon ? OS.sysIcon('app.pdf') : null;
     $('#tbIcon').innerHTML = img ? '<img src="' + esc(img) + '" alt="" width="16" height="16" draggable="false">' : ico('pv-side', 16);
@@ -132,11 +124,11 @@ LiteOS.ready((OS) => {
     OS.win.setTitle(name || 'PDF Viewer');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | State on the drive
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * State on the drive
+   *
+   * Recent files, each file's place, signatures, stars and settings.
+   */
   const store = { recent: [], files: {}, signatures: [], starred: [], home: { view: 'grid', sort: 'opened' }, reading: 'original', voice: '', rate: 1 };
   async function loadStore() {
     try {
@@ -153,6 +145,7 @@ LiteOS.ready((OS) => {
     } catch (e) { /* first start */ }
   }
   let saving = Promise.resolve();
+
   /** Only the files still in the recent list keep their place. */
   function saveStore() {
     const keep = new Set(store.recent.map((r) => r.path));
@@ -168,15 +161,14 @@ LiteOS.ready((OS) => {
   }
   const saveStoreSoon = U.debounce(saveStore, 1500);
 
-  /*
-  |--------------------------------------------------------------------------
-  | pdf.js
-  |--------------------------------------------------------------------------
-  */
-  /** pdfjsLib */
+  /**
+   * pdf.js
+   *
+   * Loads pdf.js and its viewer component, then sets up the viewer's events.
+   */
   let lib = null;
-  /** pdf_viewer's exports */
   let ui = null;
+
   /** Puts pdfjsLib on globalThis: the viewer component reads it from there. */
   async function loadPdfJs() {
     if (lib) return;
@@ -191,12 +183,10 @@ LiteOS.ready((OS) => {
   let linkService = null;
   let findController = null;
   let viewer = null;
-  /** PDFDocumentProxy */
   let doc = null;
-  /** pdf.js's annotation editor manager, for this document. */
   let uiManager = null;
-  /** The loading task. */
   let task = null;
+
   /** { path, name, size } or { name, data } for a file dropped from this device. */
   let current = null;
 
@@ -222,16 +212,10 @@ LiteOS.ready((OS) => {
       textLayerMode: 1,
       annotationMode: lib.AnnotationMode.ENABLE_FORMS,
       imageResourcesPath: PDFJS + 'images/',
-      /**
-       * Thin clients have about 2 GB: no page canvas over 16 megapixels (the viewer draws a sharper detail of the part
-       * on screen when zoomed past that).
-       */
       maxCanvasPixels: 16777216,
-      /** Marking up: pdf.js's annotation editor (highlight, ink, free text, pictures), saved into the file. */
       annotationEditorMode: lib.AnnotationEditorType.NONE,
       annotationEditorHighlightColors: HIGHLIGHTS.map(([n, c]) => n + '=' + c).join(','),
       enableHighlightFloatingButton: false,
-      /** Where each picture sits on a page (pdf.js records it when this is set): the reading colours leave them be. */
       imagesRightClickMinSize: 24,
     });
     eventBus.on('pagerendered', (e) => { const pv = viewer.getPageView(e.pageNumber - 1); labelPage(pv, e.pageNumber - 1); tintPage(pv); requestAnimationFrame(() => tintPage(pv)); setTimeout(() => tintPage(pv), 300); });
@@ -266,11 +250,6 @@ LiteOS.ready((OS) => {
     eventBus.on('updatefindcontrolstate', (e) => { findCount(e.matchesCount, e.state); });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Opening
-  |--------------------------------------------------------------------------
-  */
   /**
    * openPath
    *
@@ -361,6 +340,7 @@ LiteOS.ready((OS) => {
       if (!task || task.destroyed) { backToStart(); return; }
       console.error(e);
       const damaged = e && e.name === 'InvalidPDFException';
+
       /** pdf.js mends most damage itself; what it refuses is rebuilt from the objects that are whole, then tried again. */
       if (damaged && !file.repaired) {
         showLoading(true, 'Mending ' + file.name);
@@ -412,11 +392,11 @@ LiteOS.ready((OS) => {
     $('#outline').innerHTML = '';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Screens
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Screens
+   *
+   * Switching between the reader and the home screen, and the loading cover.
+   */
   function showReader() {
     document.body.classList.remove('pv-home-on');
     $('#start').hidden = true;
@@ -440,24 +420,18 @@ LiteOS.ready((OS) => {
     if (text) $('#loadingText').textContent = text;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The home screen
-  |--------------------------------------------------------------------------
-  |
-  | A side bar (Home, Recent, Starred, and the places PDFs are), a search of the drive's PDFs, New PDF and Open file
-  | along the top; Home has a greeting and a drop target, the tools, then the recent PDFs as first-page previews
-  | (or a list), sorted by when they were opened, name or folder, each with a star.
-  |
-  */
+  /**
+   * The home screen
+   *
+   * A side bar (Home, Recent, Starred, and the places PDFs are), a search of the drive's PDFs, New PDF and Open file
+   * along the top; Home has a greeting and a drop target, the tools, then the recent PDFs as first-page previews (or a
+   * list), sorted by when they were opened, name or folder, each with a star.
+   */
   const W = 'fill="#fff"';
   const SOFT = 'fill="#fff" fill-opacity=".45"';
   const LINE = 'fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
-  /**
-   * TOOLS
-   *
-   * Each tool its own colour and a small two-tone picture of what it does, drawn on a 32-unit grid.
-   */
+
+  /** Each tool its own colour and a small two-tone picture of what it does, drawn on a 32-unit grid. */
   const TOOLS = [
     { id: 'combine', colour: '#7E57C2', name: 'Combine files', text: 'Put several PDFs and pictures into one',
       art: '<rect ' + SOFT + ' x="3" y="5" width="9" height="12" rx="1.5"/><rect ' + SOFT + ' x="3" y="19" width="9" height="9" rx="1.5"/><path ' + LINE + ' d="M13 11h3l3 5M13 23.5h3l3-5"/><rect ' + W + ' x="19" y="8" width="10" height="16" rx="1.5"/>' },
@@ -489,12 +463,14 @@ LiteOS.ready((OS) => {
   function drives() {
     return [{ path: '/', label: myDrive, icon: 'pv-drive' }].concat(usbDrives.map((d) => ({ path: d.path || 'usb:' + d.id + ':/', label: d.name || 'USB drive', icon: 'pv-usb' })));
   }
+
   /** The place or drive a folder is in (the one with the longest matching path). */
   function rootOf(folder) {
     const all = PLACES.map(([path, label, icon]) => ({ path, label, icon })).concat(drives());
     const inside = (r) => folder === r.path || folder.startsWith(r.path.endsWith('/') ? r.path : r.path + '/');
     return all.filter(inside).sort((a, b) => b.path.length - a.path.length)[0] || { path: folder, label: U.basename(folder) || folder };
   }
+
   /** [{ label, path }] from the place or drive down to the folder. */
   function crumbs(folder) {
     const r = rootOf(folder);
@@ -509,6 +485,7 @@ LiteOS.ready((OS) => {
     return U.dirname(p) || '/';
   }
   const whereOf = (path) => crumbs(parentDir(path)).map((c) => c.label).join(' › ');
+
   /** A USB drive pulled out while it was open goes back to Home. */
   async function refreshDrives() {
     try { const mine = ((await OS.fs.drives()) || []).find((d) => d.path === '/'); if (mine && mine.name) myDrive = mine.name; } catch (e) { /* keep the name */ }
@@ -563,6 +540,7 @@ LiteOS.ready((OS) => {
   function sectionHead(title, count, controls) {
     return '<div class="pv-sec-head"><h2 class="pv-sec-title">' + esc(title) + '</h2>' + (count != null ? '<span class="pv-count">' + count + (count === 1 ? ' PDF' : ' PDFs') + '</span>' : '') + '<span class="spacer"></span>' + (controls ? viewControls() : '') + '</div>';
   }
+
   /** The folder being browsed, as a trail back to its place or drive, each step a button. */
   function folderHead(folder, count) {
     const trail = crumbs(folder);
@@ -606,6 +584,7 @@ LiteOS.ready((OS) => {
     pruneRecent();
     if (home.view === 'search') { const s = $('#homeSearch'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
   }
+
   /** Browsing a folder shows the folder's own folders, then its PDFs (nothing else). */
   async function renderBody() {
     const body = $('#homeBody');
@@ -694,6 +673,7 @@ LiteOS.ready((OS) => {
     if (id === 'combine' || id === 'pictures') organizer.open(id);
     else { pendingTool = id === 'markup' ? 'highlight' : id; openDialog(); }
   });
+
   /** A preview that can't be loaded (its picture gone) shows the file's icon instead of a broken image. */
   $('#start').addEventListener('error', (e) => {
     const img = e.target;
@@ -712,6 +692,7 @@ LiteOS.ready((OS) => {
     if (btn) { btn.setAttribute('aria-expanded', String(on)); btn.title = on ? 'Collapse' : 'Expand'; }
   }
   $('#start').addEventListener('keydown', (e) => { if (e.key === 'Escape' && home.navOpen) { setNavOpen(false); const b = $('#start').querySelector('[data-navtoggle]'); if (b) b.focus(); } });
+
   /** A window made wide again shows the whole side bar anyway. */
   window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (!e.matches && home.navOpen) setNavOpen(false); });
 
@@ -803,6 +784,7 @@ LiteOS.ready((OS) => {
     keepThumb(path, mtime);
   }
   function dropRecent(path) { store.recent = store.recent.filter((r) => r.path !== path); saveStore(); }
+
   /**
    * Files in Recent that are gone (moved, renamed or deleted, here or in another window) leave it when the start
    * screen shows; a USB drive's files, and any the drive couldn't be asked about (offline), stay.
@@ -827,9 +809,11 @@ LiteOS.ready((OS) => {
   /** A PDF dropped on the window from this device opens from memory (Save a copy puts it on the drive). */
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('pv-dropping'); } });
   document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('pv-dropping'); });
+
   /** The Organise view's own drop stops the event before the document sees it: clear the veil on the way down. */
   document.addEventListener('drop', () => document.body.classList.remove('pv-dropping'), true);
   document.addEventListener('dragend', () => document.body.classList.remove('pv-dropping'), true);
+
   /** Several PDFs or pictures dropped on the home screen: combine them. */
   document.addEventListener('drop', async (e) => {
     document.body.classList.remove('pv-dropping');
@@ -842,12 +826,11 @@ LiteOS.ready((OS) => {
     openData(f.name, await f.arrayBuffer());
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Pages, zoom, rotation
-  |--------------------------------------------------------------------------
-  */
-  /** Page labels (i, ii, 1, 2…) when the PDF has its own. */
+  /**
+   * Pages, zoom, rotation
+   *
+   * Page labels (i, ii, 1, 2…) when the PDF has its own.
+   */
   let labels = null;
   const labelOf = (n) => (labels && labels[n - 1] ? labels[n - 1] : String(n));
   function pageChanged(n) {
@@ -872,11 +855,13 @@ LiteOS.ready((OS) => {
     fb.setAttribute('aria-label', fb.title);
     remember();
   }
+
   /** The page, zoom and rotation of the open file, for next time. Presentation's own layout isn't kept. */
   function remember() {
     if (!viewer || !current || !current.path || !doc) return;
     const v = viewer.currentScaleValue;
     if (presenting) return;
+
     /** The place is updated; what else is kept with the file (its bookmarks) stays. */
     store.files[current.path] = Object.assign(store.files[current.path] || {}, { page: viewer.currentPageNumber, scale: typeof v === 'string' && isNaN(+v) ? v : +(+v).toFixed(3), rotation: viewer.pagesRotation || 0, scroll: viewer.scrollMode, spread: viewer.spreadMode });
     saveStoreSoon();
@@ -887,6 +872,7 @@ LiteOS.ready((OS) => {
     const next = dir > 0 ? ZOOMS.find((z) => z > s + 0.001) : [...ZOOMS].reverse().find((z) => z < s - 0.001);
     if (next) viewer.currentScaleValue = next;
   }
+
   /** A label (iv, A-3) when the PDF has them, else the page's number. */
   $('#pageNo').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -912,15 +898,16 @@ LiteOS.ready((OS) => {
     viewer.updateScale ? viewer.updateScale({ scaleFactor: next / viewer.currentScale, origin: [e.clientX, e.clientY] }) : (viewer.currentScaleValue = next);
   }, { passive: false });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Thumbnails
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Thumbnails
+   *
+   * Page thumbnails, drawn as they scroll into view, picked by click or arrows.
+   */
   const thumbsEl = $('#thumbs');
   const thumbsObserver = new IntersectionObserver((entries) => {
     entries.forEach((en) => { if (en.isIntersecting) drawThumb(en.target); });
   }, { root: thumbsEl, rootMargin: '300px 0px' });
+
   /** A first guess at the shape from page 1 until each is drawn. */
   function buildThumbs() {
     thumbsObserver.disconnect();
@@ -956,6 +943,7 @@ LiteOS.ready((OS) => {
       page.cleanup();
     } catch (e) { btn.dataset.drawn = ''; }
   }
+
   /** Keeps the current page's thumbnail in view, unless the pane is being scrolled by hand. */
   function markThumb(n) {
     const prev = thumbsEl.querySelector('.pv-thumb.on');
@@ -979,12 +967,11 @@ LiteOS.ready((OS) => {
     else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); if (n > 1) { viewer.currentPageNumber = n - 1; thumbsEl.querySelector('[data-page="' + (n - 1) + '"]').focus(); } }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Outline
-  |--------------------------------------------------------------------------
-  */
-  /** Each item's page is found, for the outline to follow the page being read. */
+  /**
+   * Outline
+   *
+   * Each item's page is found, for the outline to follow the page being read.
+   */
   async function buildOutline() {
     const el = $('#outline');
     let items = null;
@@ -1020,6 +1007,7 @@ LiteOS.ready((OS) => {
     if (viewer) followOutline(viewer.currentPageNumber);
   }
   let outlinePages = [];
+
   /**
    * Mark the outline item the page being read belongs to (the last one starting on or before it, or its visible
    * parent). Inside a collapsed branch: its nearest visible ancestor.
@@ -1053,11 +1041,11 @@ LiteOS.ready((OS) => {
     else if (it.url) openExternal(it.url);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Side pane tabs and the toggle
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Side pane tabs and the toggle
+   *
+   * The Pages, Outline, Attachments, Notes and Layers tabs, and the toggle.
+   */
   $('#side').addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]');
     if (!t) return;
@@ -1075,11 +1063,11 @@ LiteOS.ready((OS) => {
     $('#sideBtn').classList.toggle('active', show);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Back and forward
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Back and forward
+   *
+   * A history of up to 50 jumps for the Back and Forward buttons to travel.
+   */
   const hist = { back: [], fwd: [] };
   const here = () => ({ page: viewer.currentPageNumber, top: container.scrollTop, left: container.scrollLeft });
   function pushHistory() {
@@ -1106,11 +1094,11 @@ LiteOS.ready((OS) => {
     $('#fwdBtn').disabled = !hist.fwd.length;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Page layout
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Page layout
+   *
+   * The layout menu: scrolling, one or two pages, page colour, presentation.
+   */
   function layoutMenu(btn) {
     if (!viewer) return;
     const r = btn.getBoundingClientRect();
@@ -1130,19 +1118,14 @@ LiteOS.ready((OS) => {
     ], { x: r.left, y: r.bottom + 2 });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Presentation
-  |--------------------------------------------------------------------------
-  |
-  | The pages alone, full screen, one at a time and fitted to the screen; the layout before is put back after.
-  |
-  */
-  let presenting = null;
   /**
-   * Full screen where the browser allows it; where it refuses or never answers (kiosks, embedded browsers), inside the
-   * window.
+   * Presentation
+   *
+   * The pages alone, full screen, one at a time and fitted to the screen; the layout before is put back after.
    */
+  let presenting = null;
+
+  /** Full screen where the browser allows it; where it refuses or never answers (kiosks, embedded browsers), inside the window. */
   async function present() {
     if (!viewer || !doc || presenting) return;
     presenting = { scroll: viewer.scrollMode, spread: viewer.spreadMode, scale: viewer.currentScaleValue, page: viewer.currentPageNumber, full: false };
@@ -1180,11 +1163,11 @@ LiteOS.ready((OS) => {
     if (viewer.currentPageNumber < doc.numPages) viewer.currentPageNumber += 1;
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Attachments
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Attachments
+   *
+   * Files attached to the PDF, listed in the side pane and saved to the drive.
+   */
   async function buildAttachments() {
     const el = $('#attachments');
     const tab = $('#side [data-tab="attachments"]');
@@ -1215,12 +1198,13 @@ LiteOS.ready((OS) => {
     } catch (err) { OS.notify('The attached file couldn’t be saved.', 'error'); }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Layers (optional content)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Layers (optional content)
+   *
+   * The PDF's layers, listed in the side pane, each one shown or hidden.
+   */
   let ocConfig = null;
+
   /** One configuration per document: the one the viewer draws with, changed in place. */
   async function buildLayers() {
     ocConfig = null;
@@ -1249,11 +1233,11 @@ LiteOS.ready((OS) => {
     renderLayers();
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Marking up
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Marking up
+   *
+   * Highlight, drawing and text tools, colour and size, undo state, pictures.
+   */
   const HIGHLIGHTS = [['yellow', '#FFFF98'], ['green', '#53FFBC'], ['blue', '#80EBFF'], ['pink', '#FFCBE6'], ['red', '#FF4F5F']];
   const INKS = [['Black', '#000000'], ['Blue', '#1F4FD1'], ['Red', '#D63B41'], ['Green', '#1F9D61'], ['Orange', '#E8840C']];
   const SIZES = { ink: [['Fine', 1], ['Medium', 3], ['Thick', 6], ['Marker', 12]], text: [['Small', 10], ['Normal', 14], ['Large', 20], ['Heading', 28]] };
@@ -1275,6 +1259,7 @@ LiteOS.ready((OS) => {
     applyPrefs();
     markTool(mode);
   }
+
   /** The toolbar shows the tool in use (also when pdf.js changes it, e.g. Escape). */
   function markTool(mode) {
     const byMode = { [MODE().HIGHLIGHT]: 'highlight', [MODE().INK]: 'ink', [MODE().FREETEXT]: 'text' };
@@ -1353,9 +1338,12 @@ LiteOS.ready((OS) => {
     checkDirty();
     notesSoon();
   }
-  /** Edited only when saving would write something: turning on a tool makes the file's own marks editable (pdf.js
-   *  marks its storage modified then), but an untouched mark has nothing to write. */
-  /** A stroke still being drawn isn't in the storage yet, but it can be undone: it counts. */
+
+  /**
+   * Edited only when saving would write something: turning on a tool makes the file's own marks editable (pdf.js marks
+   * its storage modified then), but an untouched mark has nothing to write. A stroke still being drawn isn't in the
+   * storage yet, but it can be undone: it counts.
+   */
   const checkDirty = U.debounce(() => {
     if (!doc) return;
     let n = 0;
@@ -1383,14 +1371,11 @@ LiteOS.ready((OS) => {
     } catch (e) { OS.notify('That picture couldn’t be added.', 'error'); }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Signatures
-  |--------------------------------------------------------------------------
-  |
-  | Drawn, typed or from a picture, placed as a picture of the signature; kept (if asked) in /.apps/pdf/signatures/
-  |
-  */
+  /**
+   * Signatures
+   *
+   * Drawn, typed or from a picture, placed as a picture of the signature; kept (if asked) in /.apps/pdf/signatures/.
+   */
   const SIG_DIR = STATE_DIR + '/signatures';
   function signMenu(btn) {
     const r = btn.getBoundingClientRect();
@@ -1493,6 +1478,7 @@ LiteOS.ready((OS) => {
     });
     box.showModal();
   }
+
   /** A canvas cut to what's drawn on it, as a transparent PNG. */
   function trimmed(canvas) {
     const { width: w, height: h } = canvas;
@@ -1508,24 +1494,17 @@ LiteOS.ready((OS) => {
     return new Promise((r) => out.toBlob(r, 'image/png'));
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The Notes tab: the marks made in this file
-  |--------------------------------------------------------------------------
-  */
-  /*
-  |--------------------------------------------------------------------------
-  | Notes and bookmarks (the Notes tab)
-  |--------------------------------------------------------------------------
-  |
-  | The places to come back to: bookmarks first, then every mark by page, each a click away. Any mark can carry a
-  | note: the marks made now through pdf.js's own comment (editor.comment), the file's own marks (highlights,
-  | drawings, sticky notes, shapes…, read with getAnnotations) through the annotation storage, as pdf.js's
-  | annotation layer does; either way Save writes the note into the PDF as the mark's text, so other readers show it.
-  | A mark's floating bar gains a Note button. Bookmarks (Ctrl+D, View › Bookmark this page, or the button at the
-  | top of the tab) are the reader's own: a page and the place on it, with a name, kept with the file's place in
-  | /.apps/pdf/state.json, not in the PDF.
-  */
+  /**
+   * The Notes tab: the marks made in this file
+   *
+   * Notes and bookmarks: the places to come back to, bookmarks first, then every mark by page, each a click away. Any
+   * mark can carry a note: the marks made now through pdf.js's own comment (editor.comment), the file's own marks
+   * (highlights, drawings, sticky notes, shapes…, read with getAnnotations) through the annotation storage, as
+   * pdf.js's annotation layer does; either way Save writes the note into the PDF as the mark's text, so other readers
+   * show it. A mark's floating bar gains a Note button. Bookmarks (Ctrl+D, View › Bookmark this page, or the button at
+   * the top of the tab) are the reader's own: a page and the place on it, with a name, kept with the file's place in
+   * /.apps/pdf/state.json, not in the PDF.
+   */
   const KIND = { highlight: 'Highlight', ink: 'Drawing', freetext: 'Text', stamp: 'Picture', signature: 'Signature', underline: 'Underline', strikeout: 'Strike-out', squiggly: 'Squiggle', note: 'Sticky note', shape: 'Shape', caret: 'Insert mark' };
   const SAVED_KIND = { Highlight: 'highlight', Underline: 'underline', StrikeOut: 'strikeout', Squiggly: 'squiggly', Ink: 'ink', FreeText: 'freetext', Stamp: 'stamp', Text: 'note', Square: 'shape', Circle: 'shape', Line: 'shape', Polygon: 'shape', PolyLine: 'shape', Caret: 'caret' };
   const EDITOR_PREFIX = 'pdfjs_internal_editor_';
@@ -1534,6 +1513,7 @@ LiteOS.ready((OS) => {
   let editingNote = null;
   let tempBookmarks = [];
   let noteRows = new Map();
+
   /** The file's own marks, every page in the background (a long document a few pages at a time). */
   async function loadSavedMarks(d) {
     const out = [];
@@ -1572,6 +1552,7 @@ LiteOS.ready((OS) => {
     $('#side [data-tab="notes"]').click();
     editNote('b:' + b.id);
   }
+
   function renderNotes() {
     const el = $('#notes');
     if (!doc) { el.innerHTML = ''; return; }
@@ -1623,6 +1604,7 @@ LiteOS.ready((OS) => {
   }
   const notesSoon = U.debounce(() => { if (!editingNote) renderNotes(); }, 300);
   function editNote(key) { editingNote = key; renderNotes(); }
+
   /** A note (or a bookmark's name) written: kept, and for a mark put where Save writes it into the PDF. */
   async function commitNote(key, value) {
     if (editingNote !== key) return;
@@ -1685,6 +1667,7 @@ LiteOS.ready((OS) => {
     const ta = e.target.closest && e.target.closest('.pv-note-edit');
     if (ta) setTimeout(() => { if (editingNote === ta.dataset.edit && document.activeElement !== ta) commitNote(ta.dataset.edit, ta.value); }, 150);
   });
+
   /** A Note button on the floating bar of the mark picked: the Notes tab opens on that mark, ready to write. */
   new MutationObserver(() => {
     container.querySelectorAll('.editToolbar .buttons:not([data-pvnote])').forEach((bar) => {
@@ -1710,11 +1693,11 @@ LiteOS.ready((OS) => {
     });
   }).observe(container, { childList: true, subtree: true });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Saving
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Saving
+   *
+   * The edited state, saving marks and form entries, and the save changes ask.
+   */
   let dirty = false;
   function setDirty(on) {
     dirty = !!on;
@@ -1723,11 +1706,13 @@ LiteOS.ready((OS) => {
     setTitle(current ? current.name + (dirty ? ' • Edited' : '') : '');
   }
   const toBase64 = (bytes) => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
+
   /** The file's bytes with the marks and form entries in it (an incremental save: the original bytes stay as they were). */
   async function documentBytes() {
     if (dirty || doc.annotationStorage.size) return doc.saveDocument();
     return doc.getData();
   }
+
   /** Puts the tool down first, so a stroke or text still being made is committed and saved with the rest. */
   async function save() {
     if (!doc || !dirty) return true;
@@ -1751,6 +1736,7 @@ LiteOS.ready((OS) => {
       return false;
     }
   }
+
   /** Before closing or opening another PDF over an edited one: Save, Don't save, or Cancel (one dialog, as a native app asks). */
   async function keepOrDiscard() {
     if (!dirty || !doc) return true;
@@ -1774,12 +1760,11 @@ LiteOS.ready((OS) => {
     return false;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Links to the web
-  |--------------------------------------------------------------------------
-  */
-  /** A link to a place in this PDF is left to pdf.js, which goes there. */
+  /**
+   * Links to the web
+   *
+   * A link to a place in this PDF is left to pdf.js, which goes there.
+   */
   container.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
     if (!a) return;
@@ -1789,6 +1774,7 @@ LiteOS.ready((OS) => {
     if (href.startsWith(DRIVE_BASE)) { e.preventDefault(); e.stopPropagation(); openDriveLink(href); return; }
     if (/^https?:|^mailto:/i.test(href)) { e.preventDefault(); e.stopPropagation(); openExternal(href); }
   }, true);
+
   /** A link to another file on the drive: a PDF opens here (its page when the link names one), anything else in its app. */
   function openDriveLink(href) {
     const u = new URL(href);
@@ -1805,11 +1791,11 @@ LiteOS.ready((OS) => {
     if (ok) OS.open('browser', { url });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Find
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Find
+   *
+   * The find bar: search as you type, next, previous, match case, whole word.
+   */
   let findOpen = false;
   const findOpts = { caseSensitive: false, entireWord: false };
   function showFind() {
@@ -1866,20 +1852,15 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Printing
-  |--------------------------------------------------------------------------
-  |
-  | Each page drawn as a picture at 150 dpi into a frame of its own, then the browser's print dialog for that frame.
-  |
-  */
+  /**
+   * Printing
+   *
+   * Each page drawn as a picture at 150 dpi into a frame of its own, then the browser's print dialog for that frame.
+   */
   let printing = false;
   let canPrint = true;
-  /**
-   * On a LiteLink device that allows printing, the PDF itself goes to LiteOS's print dialog and the device's
-   * printers.
-   */
+
+  /** On a LiteLink device that allows printing, the PDF itself goes to LiteOS's print dialog and the device's printers. */
   async function print() {
     if (!doc || printing) return;
     if (!canPrint) { OS.dialog.alert({ title: 'This PDF can’t be printed', message: 'Its author has turned printing off.' }); return; }
@@ -1941,11 +1922,11 @@ LiteOS.ready((OS) => {
     $('#printBtn').disabled = !canPrint;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Properties
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Properties
+   *
+   * The Document properties dialog: file, metadata, pages and page size.
+   */
   async function properties() {
     if (!doc) return;
     let meta = {};
@@ -1982,11 +1963,11 @@ LiteOS.ready((OS) => {
     box.showModal();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Password
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Password
+   *
+   * The dialog that asks for the password of a protected PDF.
+   */
   function passwordDialog(name, wrong) {
     return new Promise((resolve) => {
       const box = document.createElement('dialog');
@@ -2008,11 +1989,11 @@ LiteOS.ready((OS) => {
     });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Zoom flyout (a combo box as LiteOS's)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Zoom flyout (a combo box as LiteOS's)
+   *
+   * The list of fit modes and zoom levels, used by mouse or arrow keys.
+   */
   const zoomBtn = $('#zoomBtn');
   let fly = null;
   function closeAllPops() { if (fly) { fly.el.remove(); fly.btn.setAttribute('aria-expanded', 'false'); fly = null; } }
@@ -2055,11 +2036,11 @@ LiteOS.ready((OS) => {
   document.addEventListener('mousedown', (e) => { if (fly && !fly.el.contains(e.target) && !fly.btn.contains(e.target)) closeAllPops(); }, true);
   window.addEventListener('resize', closeAllPops);
 
-  /*
-  |--------------------------------------------------------------------------
-  | The More menu and the top bar menus
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The More menu and the top bar menus
+   *
+   * Save a copy, the More menu, the File and View menus, toolbar buttons.
+   */
   async function saveCopy() {
     if (!doc) return;
     const target = await OS.dialog.save({ title: 'Save a copy', defaultName: current ? current.name : 'Document.pdf', ext: 'pdf', startIn: '/Documents' });
@@ -2141,12 +2122,11 @@ LiteOS.ready((OS) => {
     else if (a === 'more') moreMenu(b);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keyboard
-  |--------------------------------------------------------------------------
-  */
-  /** The Organise view has its own keys. */
+  /**
+   * Keyboard
+   *
+   * The Organise view has its own keys.
+   */
   document.addEventListener('keydown', (e) => {
     const ctrl = e.ctrlKey || e.metaKey;
     if (organizer && organizer.active) return;
@@ -2192,19 +2172,17 @@ LiteOS.ready((OS) => {
     else if ((e.key === 'Home' || e.key === 'End') && !e.target.closest('.pv-side')) { e.preventDefault(); viewer.currentPageNumber = e.key === 'Home' ? 1 : doc.numPages; }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Damaged and scanned PDFs
-  |--------------------------------------------------------------------------
-  |
-  | pdf.js opens most damaged files by itself (a broken table of objects is rebuilt, a broken page drawn as far as it
-  | goes). One it refuses, such as a file cut short, is rebuilt here: every object that is whole is kept as it is, and
-  | a new page list, catalogue and table of objects are added after them, so the pages that survived open. The note
-  | over the pages says so; saving writes the mended copy.
-  |
-  | A PDF whose first pages have no text at all is taken as scanned (pictures of its pages): the note says the text
-  | can't be selected, found or read aloud. In a document with some scanned pages, such a page says so at its top.
-  */
+  /**
+   * Damaged and scanned PDFs
+   *
+   * pdf.js opens most damaged files by itself (a broken table of objects is rebuilt, a broken page drawn as far as it
+   * goes). One it refuses, such as a file cut short, is rebuilt here: every object that is whole is kept as it is, and
+   * a new page list, catalogue and table of objects are added after them, so the pages that survived open. The note
+   * over the pages says so; saving writes the mended copy.
+   *
+   * A PDF whose first pages have no text at all is taken as scanned (pictures of its pages): the note says the text
+   * can't be selected, found or read aloud. In a document with some scanned pages, such a page says so at its top.
+   */
   let scanned = false;
   const MAX_REPAIR = 100 * 1024 * 1024;
   async function repairCopy(source) {
@@ -2220,10 +2198,8 @@ LiteOS.ready((OS) => {
       return bytes && bytes.length <= MAX_REPAIR ? repairPdf(bytes) : null;
     } catch (e) { return null; }
   }
-  /**
-   * The whole objects of a damaged PDF with a new page list, catalogue and table after them. -> { bytes, pages } or
-   * null. An object cut short is left out.
-   */
+
+  /** The whole objects of a damaged PDF with a new page list, catalogue and table after them. -> { bytes, pages } or null. An object cut short is left out. */
   function repairPdf(bytes) {
     const s = new TextDecoder('latin1').decode(bytes);
     const re = /(\d+)\s+(\d+)\s+obj\b/g;
@@ -2262,6 +2238,7 @@ LiteOS.ready((OS) => {
     out.set(add, bytes.length);
     return { bytes: out, pages: pages.length };
   }
+
   /** The note over the pages: a line of text and a close button. */
   function showNote(text) {
     let el = $('#pvNote');
@@ -2297,6 +2274,7 @@ LiteOS.ready((OS) => {
     if (said.length) showNote(said.join(' ')); else hideNote();
     if (scanned) document.querySelectorAll('.pv-pagenote').forEach((x) => x.remove());
   }
+
   /** In a document that isn't wholly scanned, a page with pictures but no text says so at its top. */
   function pageNote(pv) {
     if (!pv || !pv.div || scanned || !doc) return;
@@ -2314,23 +2292,23 @@ LiteOS.ready((OS) => {
     } else if (old) old.remove();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Reading colours
-  |--------------------------------------------------------------------------
-  |
-  | Original, Dark or Sepia, for every PDF (kept in state.json). Each page drawn gets a tint layer over its canvas:
-  | Dark inverts what is under it (white paper to dark grey, black text to light), Sepia multiplies a paper colour
-  | over it. The tint is left out where pdf.js says the pictures are (imageCoordinates): it is made of rectangles
-  | around them (a backdrop filter can't have holes), so pictures keep their own colours (a rotated view tints them
-  | too). With LiteOS's dark high contrast on, Original pages are white on black.
-  | Nothing is drawn again: the tint is the compositor's work.
-  */
+  /**
+   * Reading colours
+   *
+   * Original, Dark or Sepia, for every PDF (kept in state.json). Each page drawn gets a tint layer over its canvas:
+   * Dark inverts what is under it (white paper to dark grey, black text to light), Sepia multiplies a paper colour over
+   * it. The tint is left out where pdf.js says the pictures are (imageCoordinates): it is made of rectangles around
+   * them (a backdrop filter can't have holes), so pictures keep their own colours (a rotated view tints them too). With
+   * LiteOS's dark high contrast on, Original pages are white on black ('contrast'). Nothing is drawn again: the tint
+   * is the compositor's work.
+   */
   const READINGS = ['original', 'dark', 'sepia'];
+
   function readingNow() {
     if (store.reading !== 'original') return store.reading;
     return document.documentElement.dataset.contrast === 'dark' ? 'contrast' : 'original';
   }
+
   function tintPage(pv) {
     const wrap = pv && pv.div && pv.div.querySelector('.canvasWrapper');
     if (!wrap) return;
@@ -2338,6 +2316,7 @@ LiteOS.ready((OS) => {
     if (readingNow() === 'original') { if (t) t.remove(); return; }
     if (!t) { t = document.createElement('div'); t.className = 'pv-tint'; t.setAttribute('aria-hidden', 'true'); wrap.appendChild(t); }
     const c = !(viewer.pagesRotation || 0) ? pv.imageCoordinates : null;
+
     /** The pictures' boxes, in % of the page (each given by three corners). */
     const boxes = [];
     if (c) {
@@ -2348,6 +2327,7 @@ LiteOS.ready((OS) => {
         if (b[2] - b[0] >= 1 && b[3] - b[1] >= 1 && !(b[2] - b[0] > 99 && b[3] - b[1] > 99)) boxes.push(b);
       }
     }
+
     /** The page cut into bands at the pictures' edges; in each band, what the pictures don't cover. */
     const cuts = [...new Set([0, 100].concat(...boxes.map((b) => [b[1], b[3]])))].sort((a, b) => a - b);
     const pieces = [];
@@ -2379,17 +2359,15 @@ LiteOS.ready((OS) => {
   }
   OS.onSettings(() => setTimeout(applyColours, 0));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Read aloud
-  |--------------------------------------------------------------------------
-  |
-  | The page in view (or from the text picked) is read with the browser's own voices, a sentence at a time, then the
-  | next page, the view following. The sentence and the word being said are marked on the page (CSS highlights over
-  | the text layer; voices that don't say where they are mark the sentence only). A bar at the bottom of the pages
-  | has Pause, the voice, the speed and Stop; Ctrl+Shift+U starts and stops, Escape stops. Pages without text (scans)
-  | are passed over.
-  */
+  /**
+   * Read aloud
+   *
+   * The page in view (or from the text picked) is read with the browser's own voices, a sentence at a time, then the
+   * next page, the view following. The sentence and the word being said are marked on the page (CSS highlights over
+   * the text layer; voices that don't say where they are mark the sentence only). A bar at the bottom of the pages has
+   * Pause, the voice, the speed and Stop; Ctrl+Shift+U starts and stops, Escape stops. Pages without text (scans) are
+   * passed over.
+   */
   const speech = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function' ? window.speechSynthesis : null;
   const marks = window.CSS && CSS.highlights && typeof window.Highlight === 'function' ? CSS.highlights : null;
   const reader = { on: false, paused: false, page: 0, chunks: [], at: 0, map: [], token: 0, read: 0 };
@@ -2403,9 +2381,11 @@ LiteOS.ready((OS) => {
     return all.find((v) => v.voiceURI === store.voice) || all.find((v) => v.default && v.lang.toLowerCase().startsWith(lang.slice(0, 2))) ||
       all.find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2))) || all.find((v) => v.default) || all[0] || null;
   }
+
   /** A page's text from its text layer, with where each character sits: { text, map: [{ node, start }] }. */
   async function pageText(n) {
     let pv = viewer.getPageView(n - 1);
+
     /** pdf.js adds .endOfContent once a page's text layer is done (a page without text has nothing else in it). */
     const ready = () => pv && pv.textLayer && pv.textLayer.div && pv.textLayer.div.isConnected && !!pv.textLayer.div.querySelector('.endOfContent');
     if (!ready()) {
@@ -2438,6 +2418,7 @@ LiteOS.ready((OS) => {
     }
     return { text, map };
   }
+
   /** Sentences, none longer than about 240 characters (long utterances are cut short in some browsers). */
   function sentences(text, from) {
     const out = [];
@@ -2458,7 +2439,6 @@ LiteOS.ready((OS) => {
     }
     return out;
   }
-  /** A range over the page's text from one character to another. */
   function rangeOf(a, b) {
     const map = reader.map;
     const find = (pos) => { let i = map.length - 1; while (i > 0 && map[i].start > pos) i--; return map[i]; };
@@ -2568,6 +2548,7 @@ LiteOS.ready((OS) => {
     if (!quiet) { setMenus(); container.focus({ preventScroll: true }); }
   }
   function toggleReading() { if (reader.on) stopReading(); else startReading(); }
+
   /** After a change of voice or speed, the sentence being read starts again with it. */
   function restartSentence() {
     if (!reader.on) return;
@@ -2625,7 +2606,6 @@ LiteOS.ready((OS) => {
     $('.pv-read-page', readBar).textContent = reader.page ? 'Page ' + reader.page + ' of ' + doc.numPages : '';
   }
   if (speech) speech.addEventListener && speech.addEventListener('voiceschanged', () => paintReadBar());
-  /** The toolbar's Read aloud button, beside Find. */
   (function readButton() {
     if (!speech) return;
     const b = document.createElement('button');
@@ -2639,16 +2619,15 @@ LiteOS.ready((OS) => {
     b.addEventListener('click', toggleReading);
   })();
 
-  /*
-  |--------------------------------------------------------------------------
-  | Screen readers and the keyboard
-  |--------------------------------------------------------------------------
-  |
-  | Each page is a landmark named "Page 3 of 12" (its label too when the PDF has its own, such as iv); a tagged PDF's
-  | structure is given to screen readers by pdf.js over the text layer. F6 and Shift+F6 move between the toolbar, the
-  | side pane and the pages.
-  */
-  /** pdf.js names a page "Page 3" through its translations; ours says how many there are, and the PDF's own label. */
+  /**
+   * Screen readers and the keyboard
+   *
+   * Each page is a landmark named "Page 3 of 12" (its label too when the PDF has its own, such as iv); a tagged PDF's
+   * structure is given to screen readers by pdf.js over the text layer. F6 and Shift+F6 move between the toolbar, the
+   * side pane, the pages and the bars that are open.
+   *
+   * pdf.js names a page "Page 3" through its translations; ours says how many there are, and the PDF's own label.
+   */
   function labelPage(pv, i) {
     if (!pv || !pv.div || !doc) return;
     const labels = viewer._pageLabels || null;
@@ -2675,11 +2654,11 @@ LiteOS.ready((OS) => {
     if (next) next.focus();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The Organise view (organize.js)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The Organise view (organize.js)
+   *
+   * Sets up organize.js with the open PDF and the viewer's save and open.
+   */
   const organizer = window.PVOrganize({
     OS, U, esc, ico, $, PDFJS,
     get lib() { return lib; },
@@ -2691,11 +2670,11 @@ LiteOS.ready((OS) => {
   });
   document.querySelectorAll('#organize [data-ico]').forEach((el) => { el.outerHTML = ico(el.dataset.ico); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Start
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Start
+   *
+   * Keeps the open file for a restored window, then opens it or the home.
+   */
   OS.win.keepState(() => (current && current.path ? { path: current.path } : null));
   window.addEventListener('beforeunload', () => { if (dirty) saveStore(); });
   setMenus();

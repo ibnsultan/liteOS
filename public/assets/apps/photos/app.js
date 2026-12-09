@@ -55,6 +55,7 @@ LiteOS.ready((OS) => {
   const FORMATS = [['jpeg', 'JPEG', 'image/jpeg'], ['png', 'PNG', 'image/png'], ['webp', 'WebP', 'image/webp']];
   const PREVIEW_PX = 4e6;
   const SAVE_PX = 16e6;
+
   /** The aspect ratios, each the way round it's shown (9:16 is upright, 16:9 lying down), as Windows' crop has them. */
   const RATIOS = [['free', 'Free'], ['orig', 'Original'], ['1:1', 'Square'], ['9:16', '9:16'], ['16:9', '16:9'], ['4:5', '4:5'], ['5:4', '5:4'],
     ['3:4', '3:4'], ['4:3', '4:3'], ['2:3', '2:3'], ['3:2', '3:2'], ['5:7', '5:7'], ['7:5', '7:5'], ['1:2', '1:2'], ['2:1', '2:1']];
@@ -167,18 +168,20 @@ LiteOS.ready((OS) => {
   let imgUrl = '';
   let prev = null;
   let sw = 0, sh = 0;
+
   /** A picture over 16 megapixels opened on the server: { id, w, h, alpha }, or null. */
   let big = null;
   const letBigGo = () => { if (big) { OS.media.close(big.id); big = null; } };
   window.addEventListener('pagehide', letBigGo);
+
   /** The copy colour is worked out on (at most 2 megapixels), what it gives, and the colour that was last worked out. */
   let work = null;
   const tinted = document.createElement('canvas');
   let tintKey = '';
+
   /** The working copy with the retouching and the background done, and what they were when it was made. */
   let fixed = null;
   let fixKey = '';
-  /** The tool showing: crop, adjust or filters. */
   let tool = 'crop';
 
   const fresh = () => ({ rot: 0, fh: false, fv: false, ang: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, ratio: 'free', size: null, adj: A.neutral(), filter: { id: 'none', s: 100 }, marks: [],
@@ -189,8 +192,10 @@ LiteOS.ready((OS) => {
   let pending = null;
   let compare = false;
   let busy = false;
+
   /** Where the picture is on the stage: its top left and CSS pixels per picture pixel. */
   let fit = { x: 0, y: 0, k: 1 };
+
   /** How the last save was made, offered again in Save as copy. */
   let last = { format: '', quality: 90 };
 
@@ -198,24 +203,25 @@ LiteOS.ready((OS) => {
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const extOf = (n) => (String(n).includes('.') ? String(n).split('.').pop().toLowerCase() : '');
   const stemOf = (n) => String(n).replace(/\.[^.]+$/, '');
+
   /** A copy's name: "Beach (edited)", not "Beach (edited) (edited)" for a copy of a copy. */
   const copyName = () => stemOf(file.name).replace(/ \(edited\)( \(\d+\))?$/, '') + ' (edited)';
+
   /** A folder as a place: "My drive › Pictures". */
   const place = (p) => ['My drive'].concat(String(p).split('/').filter(Boolean)).join(' › ');
   const snap = () => JSON.stringify(st);
   const edited = () => snap() !== JSON.stringify(fresh());
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keyboard
-  |--------------------------------------------------------------------------
-  |
-  | Each group of buttons (the tools, the mark up tools, the colours, the kinds of stroke and shape, the ratios, the
-  | filters, the photos) is one stop for Tab, marked data-rove="row" or "grid": the arrow keys move in it (up and down
-  | to the nearest button above or below in a grid), Home and End go to its ends. The stop is the button chosen, or the
-  | one last moved to. data-rove-pick chooses as it moves, for radio buttons that are quick to apply.
-  */
+  /**
+   * Keyboard
+   *
+   * Each group of buttons (the tools, the mark up tools, the colours, the kinds of stroke and shape, the ratios, the
+   * filters, the photos) is one stop for Tab, marked data-rove="row" or "grid": the arrow keys move in it (up and down
+   * to the nearest button above or below in a grid), Home and End go to its ends. The stop is the button chosen, or the
+   * one last moved to. data-rove-pick chooses as it moves, for radio buttons that are quick to apply.
+   */
   const roveItems = (g) => [...g.querySelectorAll('button')].filter((b) => !b.disabled && !b.closest('[hidden]') && b.closest('[data-rove]') === g);
+
   function rove(root) {
     const groups = [...(root || document).querySelectorAll('[data-rove]')];
     if (root && root.matches && root.matches('[data-rove]')) groups.push(root);
@@ -239,7 +245,6 @@ LiteOS.ready((OS) => {
     else if (e.key === 'ArrowLeft' || (e.key === 'ArrowUp' && g.dataset.rove !== 'grid')) n = items[at - 1];
     else if (e.key === 'ArrowRight' || (e.key === 'ArrowDown' && g.dataset.rove !== 'grid')) n = items[at + 1];
     else {
-      /** Up or down in a grid: the nearest button in the row above or below. */
       const r = e.target.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, down = e.key === 'ArrowDown';
       let best = Infinity;
       items.forEach((b) => {
@@ -257,6 +262,7 @@ LiteOS.ready((OS) => {
     n.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (g.hasAttribute('data-rove-pick')) n.click();
   });
+
   /** A choice clicked becomes its group's stop. */
   document.addEventListener('click', (e) => {
     const g = e.target.closest && e.target.closest('[data-rove]');
@@ -283,13 +289,11 @@ LiteOS.ready((OS) => {
     if (out && r.id !== 'angIn') setTimeout(() => r.setAttribute('aria-valuetext', out.textContent), 0);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | The steps
-  |--------------------------------------------------------------------------
-  */
-
-  /** The frame the picture fills once turned: its width and height in picture pixels. */
+  /**
+   * The steps
+   *
+   * The frame the picture fills once turned: its width and height in picture pixels.
+   */
   const frameW = () => (st.rot % 2 ? sh : sw);
   const frameH = () => (st.rot % 2 ? sw : sh);
 
@@ -319,13 +323,11 @@ LiteOS.ready((OS) => {
     g.restore();
   }
 
-  /** The crop in picture pixels of the frame. */
   function cropPx() {
     const W = frameW(), H = frameH(), c = st.crop;
     return { x: c.x * W, y: c.y * H, w: Math.max(1, Math.round(c.w * W)), h: Math.max(1, Math.round(c.h * H)) };
   }
 
-  /** The size the picture will be saved at. */
   function outSize() {
     const c = cropPx();
     if (st.size && st.size.f) return { w: Math.max(1, Math.round(c.w * st.size.f)), h: Math.max(1, Math.round(c.h * st.size.f)) };
@@ -381,7 +383,7 @@ LiteOS.ready((OS) => {
     return cv;
   }
 
-  /** The light, colour and filter worked out on the working copy again, when they've changed. */
+  /** Works the retouching, then the light, colour and filter, out on the working copy again when they've changed. */
   function retint(force) {
     if (!work) return;
     const fk = JSON.stringify([st.fixes, st.bg]);
@@ -502,14 +504,12 @@ LiteOS.ready((OS) => {
     return { x: l / W, y: t / H, w: (rt - l) / W, h: (b - t) / H };
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Undo and redo
-  |--------------------------------------------------------------------------
-  |
-  | A change takes a copy of the steps when it starts (begin) and keeps it for Undo when it ends (commit) if anything
-  | changed, so dragging the crop or the angle is one step however long it goes on.
-  */
+  /**
+   * Undo and redo
+   *
+   * A change takes a copy of the steps when it starts (begin) and keeps it for Undo when it ends (commit) if anything
+   * changed, so dragging the crop or the angle is one step however long it goes on.
+   */
   function begin() { if (pending == null) pending = snap(); }
   function commit() {
     if (pending == null) return;
@@ -540,13 +540,11 @@ LiteOS.ready((OS) => {
     say('Redone');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Crop's tools
-  |--------------------------------------------------------------------------
-  */
-
-  /** A quarter turn, 1 to the right and -1 to the left; the crop turns with the picture. */
+  /**
+   * Crop's tools
+   *
+   * A quarter turn, 1 to the right and -1 to the left; the crop turns with the picture.
+   */
   function turn(dir) {
     if (!img || busy) return;
     begin();
@@ -554,6 +552,7 @@ LiteOS.ready((OS) => {
     st.marks = st.marks.map((m) => M.mapped(m, dir > 0 ? (q) => [H0 - q[1], q[0]] : (q) => [q[1], W0 - q[0]], 1));
     const c = st.crop;
     st.crop = dir > 0 ? { x: 1 - (c.y + c.h), y: c.x, w: c.h, h: c.w } : { x: c.y, y: 1 - (c.x + c.w), w: c.h, h: c.w };
+
     /** A picture flipped one way turns the other way inside its flip. */
     const back = st.fh !== st.fv;
     st.rot = (st.rot + ((dir > 0) !== back ? 1 : 3)) % 4;
@@ -641,11 +640,11 @@ LiteOS.ready((OS) => {
     say('All edits taken off');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Drawing
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Drawing
+   *
+   * Painting the picture or its compare view, marks, the crop frame and bars.
+   */
   function paint() {
     paintBar();
     describe();
@@ -712,9 +711,9 @@ LiteOS.ready((OS) => {
   /** The picture as drawn before the marks (so a mark being drawn only redraws the marks), and how it's placed. */
   let base_ = null;
   let view_ = { ox: 0, oy: 0, k: 1, dpr: 1, w: 0, h: 0 };
+
   /** A point of the frame in the window's canvas pixels. */
   const toView = (q) => [((q[0] - view_.ox) * view_.k + fit.x) * view_.dpr, ((q[1] - view_.oy) * view_.k + fit.y) * view_.dpr];
-  /** The marks (and the one being drawn) over the picture, kept inside it. */
   function drawMarks(g) {
     const list = live ? st.marks.concat([live]) : st.marks;
     if (!list.length) return;
@@ -725,6 +724,7 @@ LiteOS.ready((OS) => {
     list.forEach((m) => M.draw(g, M.mapped(m, toView, view_.k * view_.dpr)));
     g.restore();
   }
+
   /** While a mark is drawn: the picture kept from the last paint, and the marks again. */
   function paintMarks() {
     if (!base_) { paint(); return; }
@@ -774,13 +774,11 @@ LiteOS.ready((OS) => {
     if (ratiosOpen()) $('#rstrip').querySelectorAll('[data-ratio]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ratio === st.ratio)));
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The tools
-  |--------------------------------------------------------------------------
-  |
-  | Crop has its controls under the picture; Adjust and Filters have a pane at the side and show the picture cropped.
-  */
+  /**
+   * The tools
+   *
+   * Crop has its controls under the picture; Adjust and Filters have a pane at the side and show the picture cropped.
+   */
   function setTool(t) {
     if (!img || t === tool) return;
     if (ratiosOpen()) { $('#ratios').hidden = true; $('#cropMain').hidden = false; $('#ratioBtn').setAttribute('aria-expanded', 'false'); }
@@ -924,6 +922,7 @@ LiteOS.ready((OS) => {
 
   /** A brush stroke being made for Retouch or Background: its points in the picture's pixels and on screen. */
   let liveBrush = null;
+
   function paintBrushLive() {
     paintMarks();
     if (!liveBrush) return;
@@ -1038,22 +1037,20 @@ LiteOS.ready((OS) => {
     paint();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Mark up
-  |--------------------------------------------------------------------------
-  |
-  | The bar under the picture: the tool chosen shows a caret, and choosing it again opens its options (colour, size,
-  | shape, font, how soft a blur is; the eraser's "Take off all marks"). Sizes are as they look on screen when drawn.
-  */
+  /**
+   * Mark up
+   *
+   * The bar under the picture: the tool chosen shows a caret, and choosing it again opens its options (colour, size,
+   * shape, font, how soft a blur is; the eraser's "Take off all marks"). Sizes are as they look on screen when drawn.
+   */
   const MTOOL_NAMES = { pen: 'Pen', hl: 'Highlighter', shape: 'Shapes', text: 'Text', soft: 'Blur', pixelate: 'Pixelate', eraser: 'Eraser' };
   const SHAPE_NAMES = { arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line' };
+
   /** The pen's strokes and the highlighter's, as Windows' editor has them; the shapes the Shapes tool draws. */
   const PEN_MODES = [['free', 'Freehand'], ['free-end', 'Freehand, ending in an arrow'], ['free-both', 'Freehand, with an arrow at both ends'], ['line', 'Straight line'], ['arrow', 'Arrow'], ['arrow2', 'Double arrow']];
   const HL_MODES = [['free', 'Freehand'], ['line', 'Straight line']];
   const FORMS = [['line', 'Line'], ['triangle', 'Triangle'], ['rtriangle', 'Right triangle'], ['rect', 'Rectangle'], ['rrect', 'Rounded rectangle'],
     ['diamond', 'Diamond'], ['pentagon', 'Pentagon'], ['hexagon', 'Hexagon'], ['star', 'Star'], ['ellipse', 'Circle or ellipse']];
-  /** How a shape is filled, and the feel of its line. */
   const FILLS = [['none', 'Outline'], ['solid', 'Filled'], ['soft', 'Outline and a light fill']];
   const FEELS = [['normal', 'Normal'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['sketch', 'Sketchy'], ['spongy', 'Spongy']];
   const formName = (k) => (FORMS.find((f) => f[0] === k) || [k, k])[1];
@@ -1091,7 +1088,6 @@ LiteOS.ready((OS) => {
     say(MTOOL_NAMES[m]);
   });
 
-  /** The colour names read out for the palette. */
   const COLOUR_NAMES = ['Yellow', 'Amber', 'Orange', 'Red', 'Purple', 'Violet', 'Magenta', 'Crimson', 'Sky blue', 'Blue', 'Navy', 'Lime', 'Green', 'White', 'Grey', 'Black'];
   const palette = (cur) => '<div class="pe-palette" role="radiogroup" aria-label="Colour" data-rove="grid" data-rove-pick>' + M.PALETTE.map((c, i) =>
     '<button type="button" class="pe-swatch" role="radio" data-color="' + c + '" aria-checked="' + (c.toLowerCase() === String(cur).toLowerCase()) + '" aria-label="' + COLOUR_NAMES[i] + '" title="' + COLOUR_NAMES[i] + '" style="--c:' + c + '"></button>').join('') + '</div>';
@@ -1099,7 +1095,6 @@ LiteOS.ready((OS) => {
   const modeRow = (list, cur, label) => '<div class="pe-msep" role="separator"></div><div class="pe-mmodes" role="radiogroup" data-rove="row" data-rove-pick aria-label="' + label + '">' + list.map(([id, l]) =>
     '<button type="button" class="pe-mmode" role="radio" data-mode="' + id + '" aria-checked="' + (id === cur) + '" aria-label="' + l + '" title="' + l + '">' + peIcon('m-' + id, 22) + '</button>').join('') + '</div>';
 
-  /** A row of choices that scrolls sideways: chevrons at the ends when there's more, and the mouse wheel moves it. */
   const carousel = (inner) => '<div class="pe-car"><button type="button" class="pe-car-btn pe-car-prev" tabindex="-1" aria-label="Back" title="Back" hidden>' + ico('back', 16) + '</button>' +
     '<div class="pe-car-strip">' + inner + '</div><button type="button" class="pe-car-btn pe-car-next" tabindex="-1" aria-label="More" title="More" hidden>' + ico('forward', 16) + '</button></div>';
 
@@ -1146,7 +1141,7 @@ LiteOS.ready((OS) => {
     }
   }
 
-  /** The preview at the top of the options: the stroke (or shape, or text) as it will be drawn, its size kept within the strip. */
+  /** The stroke (or shape, or text) as it will be drawn, its size kept within the strip at the top of the options. */
   function drawPreview() {
     const cv = $('#mPrev');
     if (!cv) return;
@@ -1184,6 +1179,7 @@ LiteOS.ready((OS) => {
     mtools.querySelectorAll('[aria-expanded]').forEach((b) => b.removeAttribute('aria-expanded'));
   }
   let fontList = null;
+
   /** The installed fonts' families (Settings › Personalisation › Fonts), once. */
   async function fontFamilies() {
     if (fontList) return fontList;
@@ -1235,6 +1231,7 @@ LiteOS.ready((OS) => {
     return [(e.clientX - r.left - fit.x) / fit.k + view_.ox, (e.clientY - r.top - fit.y) / fit.k + view_.oy];
   }
   let erasing = false;
+
   /** Takes off the mark on top under a point; true when one went. */
   function eraseAt(q) {
     for (let i = st.marks.length - 1; i >= 0; i--) {
@@ -1331,8 +1328,9 @@ LiteOS.ready((OS) => {
   box.addEventListener('pointerup', endMark);
   box.addEventListener('pointercancel', endMark);
 
-  /** Text: typed where it's clicked (Enter adds it, Shift+Enter starts a new line, Escape leaves it out). */
   let textAt = null;
+
+  /** Text is typed where it's clicked (Enter adds it, Shift+Enter starts a new line, Escape leaves it out). */
   function startText(e, q) {
     const r = box.getBoundingClientRect();
     textAt = q;
@@ -1370,11 +1368,11 @@ LiteOS.ready((OS) => {
   });
   textIn.addEventListener('blur', () => setTimeout(commitText, 0));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Crop's controls
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Crop's controls
+   *
+   * Turning, flipping and straightening, and the aspect ratio button.
+   */
   bar.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !img) return;
@@ -1401,11 +1399,11 @@ LiteOS.ready((OS) => {
     say('Straightened 0 degrees');
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | The crop frame
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The crop frame
+   *
+   * Dragging the frame or its handles, and moving it with the arrow keys.
+   */
   let drag = null;
   cropEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !img || busy) return;
@@ -1430,6 +1428,7 @@ LiteOS.ready((OS) => {
   };
   cropEl.addEventListener('pointerup', endDrag);
   cropEl.addEventListener('pointercancel', endDrag);
+
   /** Arrow keys move the crop by 1% of the picture (10% with Ctrl); with Shift they move its right and bottom sides. */
   cropEl.addEventListener('keydown', (e) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -1446,11 +1445,11 @@ LiteOS.ready((OS) => {
     say('Crop ' + c.w + ' by ' + c.h + ' pixels, ' + Math.round(st.crop.x * 100) + '% from the left, ' + Math.round(st.crop.y * 100) + '% from the top');
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Opening a picture
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Opening a picture
+   *
+   * Empty state, file picker, unsaved edits, and big pictures on the server.
+   */
   function showEmpty() {
     const el = $('#empty');
     const icon = OS.sysIcon ? OS.sysIcon('app.photos') : '';
@@ -1475,7 +1474,6 @@ LiteOS.ready((OS) => {
     if (path) openPath(path);
   }
 
-  /** Unsaved edits: asks before they're lost. */
   async function mayLeave() {
     if (!img || snap() === base) return true;
     return OS.dialog.confirm({ title: 'Leave your edits?', message: 'The edits to “' + file.name + '” haven’t been saved. They’ll be lost.', okLabel: 'Leave them', danger: true });
@@ -1511,7 +1509,6 @@ LiteOS.ready((OS) => {
     return null;
   }
 
-  /** A canvas holding a picture the server sent. */
   async function canvasOf(blob) {
     const bmp = await createImageBitmap(blob);
     const c = document.createElement('canvas');
@@ -1621,16 +1618,15 @@ LiteOS.ready((OS) => {
     paintBar();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | All photos
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * All photos
+   *
+   * The drive's pictures by month, newest first, in justified rows.
+   */
   const home = $('#home');
   const ratios = {};
   let homeList = [];
 
-  /** The home page: your photos by month, or a line saying where they come from when there are none yet. */
   async function showHome() {
     document.body.classList.add('pe-home');
     home.hidden = false;
@@ -1689,6 +1685,7 @@ LiteOS.ready((OS) => {
     home.innerHTML = '';
     document.body.classList.remove('pe-home');
   }
+
   /** Rows the same height that fill the width, each photo keeping its shape (the last row isn't stretched). */
   function justify() {
     home.querySelectorAll('.pe-hgrid').forEach((grid) => {
@@ -1714,7 +1711,6 @@ LiteOS.ready((OS) => {
     if (t) openPath(homeList[+t.dataset.i].path);
   });
 
-  /** The arrow: back to all photos, asking first about edits that would be lost. */
   async function goHome() {
     if (!(await mayLeave())) return;
     closeInfo();
@@ -1731,12 +1727,11 @@ LiteOS.ready((OS) => {
   }
   $('#homeBtn').addEventListener('click', goHome);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Resize pictures
-  |--------------------------------------------------------------------------
-  */
-  /** The sizes, as Windows' Image Resizer has them: each picture made to fit in the box (turned to suit it). */
+  /**
+   * Resize pictures
+   *
+   * The sizes, as Windows' Image Resizer has them: each picture made to fit in the box (turned to suit it).
+   */
   const BATCH_SIZES = [['small', 'Small', 854, 480], ['medium', 'Medium', 1366, 768], ['large', 'Large', 1920, 1080], ['phone', 'Phone', 320, 568]];
   const BATCH_FORMATS = [['same', 'As each picture is'], ['jpeg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP']];
   const batchHome = $('#batch');
@@ -1817,7 +1812,7 @@ LiteOS.ready((OS) => {
     return { w: Math.max(1, Math.round(w * f)), h: Math.max(1, Math.round(h * f)), f };
   }
 
-  /** The word put after a copy's name: "Beach (Small).jpg". */
+  /** The words put after a copy's name: "Beach (Small).jpg". */
   const batchTag = () => (bo.size === 'pct' ? bo.pct + '%' : bo.size === 'custom' ? 'Custom' : BATCH_SIZES.find((x) => x[0] === bo.size)[1]);
 
   /** One picture made smaller (or larger) and saved; false when it was left as it was (already that size). */
@@ -1927,14 +1922,12 @@ LiteOS.ready((OS) => {
     if (done) OS.notify(text.textContent, { type: fails.length ? 'warning' : 'success', title: 'Resize pictures', image: lastPath, actions: [{ label: 'Show in Files', action: () => OS.open('files', { path: U.dirname(lastPath), select: lastPath }) }] });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Properties
-  |--------------------------------------------------------------------------
-  |
-  | The info button (or Alt+Enter): the picture's name, where it is, its type, its size on disk and in pixels, the
-  | size it will be saved at once edited, and when it was last changed.
-  */
+  /**
+   * Properties
+   *
+   * The info button (or Alt+Enter): the picture's name, where it is, its type, its size on disk and in pixels, the size
+   * it will be saved at once edited, and when it was last changed.
+   */
   const infoFly = $('#infoFly');
   let infoStat = null;
   const TYPE_NAMES = { jpg: 'JPEG picture', jpeg: 'JPEG picture', png: 'PNG picture', webp: 'WebP picture', gif: 'GIF picture', bmp: 'Bitmap picture', avif: 'AVIF picture' };
@@ -1975,13 +1968,12 @@ LiteOS.ready((OS) => {
   infoFly.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeInfo(); $('#infoBtn').focus(); } });
   document.addEventListener('pointerdown', (e) => { if (!infoFly.hidden && !infoFly.contains(e.target) && !e.target.closest('#infoBtn')) closeInfo(); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Saving
-  |--------------------------------------------------------------------------
-  */
-
-  /** The format a copy is saved in by default: the last one used, else the picture's own (PNG for GIF and BMP, JPEG for AVIF). */
+  /**
+   * Saving
+   *
+   * The format a copy is saved in by default: the last one used, else the picture's own (PNG for GIF and BMP, JPEG for
+   * AVIF).
+   */
   function defaultFormat() {
     if (last.format) return last.format;
     const e = file.ext;
@@ -1989,9 +1981,11 @@ LiteOS.ready((OS) => {
     if (e === 'webp') return 'webp';
     return 'png';
   }
+
   /** Whether a folder takes new files (another account's drive doesn't). */
   const writable = (dir) => !(OS.fs.otherOf && OS.fs.otherOf(dir));
   const copyDir = () => (writable(U.dirname(file.path)) ? U.dirname(file.path) : '/Pictures');
+
   /** Save (over the original): only in its own format, on your drive (not a USB stick or another account's). */
   const canOverwrite = () => !!file && ['jpg', 'jpeg', 'png', 'webp'].includes(file.ext) && !OS.fs.isUsb(file.path) && writable(file.path);
   const formatOfExt = (e) => (e === 'jpg' || e === 'jpeg' ? 'jpeg' : e);
@@ -2007,6 +2001,7 @@ LiteOS.ready((OS) => {
     const w = o.w, h = o.h, c = cropPx(), sx = w / c.w, sy = h / c.h;
     const rows = clamp(Math.floor(4e6 / w), 16, h);
     const count = Math.ceil(h / rows);
+
     /** Output pixels per picture pixel, so each part is fetched no bigger than it's drawn. */
     const ks = Math.min(1, Math.max(sx, sy) * coverNow());
     const toOut = (q) => [(q[0] - c.x) * sx, (q[1] - c.y) * sy];
@@ -2028,7 +2023,6 @@ LiteOS.ready((OS) => {
       reach.forEach(([a, z]) => { if (z > top && a < bottom) { top = Math.min(top, a); bottom = Math.max(bottom, z); } });
       top = Math.max(0, Math.floor(top));
       bottom = Math.min(h, Math.ceil(bottom));
-      /** The part of the picture under the band, with room around it. */
       const pts = [toSrc(0, top), toSrc(w, top), toSrc(0, bottom), toSrc(w, bottom)];
       const room = 4 / ks + blurPad;
       let x0 = Math.min(...pts.map((q) => q[0])) - room, x1 = Math.max(...pts.map((q) => q[0])) + room;
@@ -2129,7 +2123,6 @@ LiteOS.ready((OS) => {
     save({ dir: U.dirname(file.path), name: stemOf(file.name), format: formatOfExt(file.ext), quality: last.quality, over: true });
   }
 
-  /** Save options: Save (over the original), and Save as copy (its name, folder, format, quality and size first). */
   function saveMenu() {
     if (!img || busy) return;
     const r = $('#saveBtn').getBoundingClientRect();
@@ -2139,11 +2132,11 @@ LiteOS.ready((OS) => {
     ], { x: r.left, y: r.bottom + 4 });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Save as copy
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Save as copy
+   *
+   * The flyout's name, folder, size, format and quality, and a size estimate.
+   */
   let fo = null;
   let estTimer = 0;
   function openFlyout() {
@@ -2199,6 +2192,7 @@ LiteOS.ready((OS) => {
     clearTimeout(estTimer);
     estTimer = setTimeout(estimate, 250);
   }
+
   /** About how big the file will be: a small version encoded the same way, scaled up by its pixels. */
   async function estimate() {
     if (fly.hidden || !img) return;
@@ -2214,6 +2208,7 @@ LiteOS.ready((OS) => {
     if (!blob || (blob.type && blob.type !== type)) { note.textContent = 'This browser can’t save this format.'; return; }
     note.textContent = s.w + ' × ' + s.h + ' px' + (s.capped ? ', the most the browser saves (16 megapixels)' : '') + ' · about ' + U.formatSize(Math.round(blob.size / (f * f)));
   }
+
   /** A width or height typed: the other follows while the proportions are kept. */
   function sizeTyped(isW) {
     const el = isW ? $('#wIn') : $('#hIn');
@@ -2284,13 +2279,11 @@ LiteOS.ready((OS) => {
     if (!fly.hidden && !fly.contains(e.target) && !e.target.closest('.pe-cfly')) closeFlyout();
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Combo boxes
-  |--------------------------------------------------------------------------
-  |
-  | LiteOS's combo box: a button showing the choice, opening a flyout of the others (never the browser's own select).
-  */
+  /**
+   * Combo boxes
+   *
+   * LiteOS's combo box: a button showing the choice, opening a flyout of the others (never the browser's own select).
+   */
   function comboHtml(id, opts, value, aria) {
     const cur = opts.find((o) => String(o[0]) === String(value)) || opts[0];
     return '<button type="button" class="combo" id="' + id + '" data-value="' + esc(cur[0]) + '" aria-haspopup="listbox" aria-expanded="false" aria-label="' + esc(aria) + '">' +
@@ -2340,18 +2333,17 @@ LiteOS.ready((OS) => {
   document.addEventListener('pointerdown', (e) => { if (combo && !combo.el.contains(e.target) && !combo.btn.contains(e.target)) closeCombo(); });
   window.addEventListener('blur', closeCombo);
 
-  /*
-  |--------------------------------------------------------------------------
-  | The bar, keys and menus
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The bar, keys and menus
+   *
+   * Undo, redo, reset, compare, save and cancel, the shortcuts and menus.
+   */
   function setCompare(on) {
     if (!img || compare === !!on) return;
     compare = !!on;
     paint();
     say(compare ? 'Showing the picture as it was' : 'Showing your edits');
   }
-  /** Cancel: closes Photos, asking first about edits that would be lost. */
   async function cancel() {
     if (!(await mayLeave())) return;
     OS.win.setDirty(false);

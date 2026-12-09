@@ -1,40 +1,36 @@
-/*
-|--------------------------------------------------------------------------
-| Files
-|--------------------------------------------------------------------------
-|
-| LiteOS Files, the file manager.
-|
-*/
+/**
+ * Files
+ *
+ * The file manager.
+ */
 LiteOS.ready((OS) => {
   'use strict';
+
   /** Inside the desktop, the window is Mica (os.css) and files.css lets it through. */
   if (OS.inShell) document.documentElement.classList.add('in-shell');
   const { util, fs } = OS;
   const I = (n, s) => OS.icon(n, s || 16);
-  /** System icons (places, the drive, file types) come from the icon set; the toolbar keeps its glyphs. */
   const S = (n, s) => OS.sysGlyph(n, s || 16);
   const esc = util.escape;
   const $ = (s) => document.querySelector(s);
+
   /** The generic disk for a drive with no .ico of its own. */
   const DISK = OS.sysIcon('place.drive');
 
-  /*
-  |--------------------------------------------------------------------------
-  | Navigation pane
-  |--------------------------------------------------------------------------
-  |
-  | The navigation pane, as in Explorer: Home, the folders pinned to Quick access, then This PC as a tree (its drives
-  | and their folders, opened with the arrows) and the Trash. The pins are a user setting, so every Files window and
-  | every device sees the same list.
-  |
-  */
+  /**
+   * Navigation pane
+   *
+   * The navigation pane, as in Explorer: Home, the folders pinned to Quick access, then This PC as a tree (its drives
+   * and their folders, opened with the arrows) and the Trash. The pins are a user setting, so every Files window and
+   * every device sees the same list.
+   */
   const SPECIAL = { '/Desktop': 'place.desktop', '/Documents': 'place.documents', '/Downloads': 'place.downloads', '/Pictures': 'place.pictures', '/Music': 'place.music', '/Videos': 'place.videos' };
   const DEFAULT_PINS = ['/Desktop', '/Downloads', '/Documents', '/Pictures', '/Music', '/Videos'];
   const pins = () => (Array.isArray(OS.settings.quickAccess) ? OS.settings.quickAccess : DEFAULT_PINS);
   const isPinned = (p) => pins().includes(p);
   const setPinned = (p, on) => OS.saveSettings({ quickAccess: pins().filter((x) => x !== p).concat(on ? [p] : []) });
   const folderIcon = (p) => SPECIAL[p] || 'place.folder';
+
   /** Where a folder is, for Home's Quick access: "My drive", "My drive › Documents". */
   const where = (p) => { const d = util.dirname(p); return d === '/' ? 'My drive' : 'My drive' + d.replace(/\//g, ' › '); };
   const NEW_TYPES = [
@@ -49,6 +45,15 @@ LiteOS.ready((OS) => {
 
   /** After a reload: the folder that was open (OS.win.keepState below). */
   const kept = OS.win.restored || {};
+
+  /**
+   * The window's state.
+   *
+   * - view, sort, dir: the open folder's view and sort (folderLook below): set on load, each folder keeps its own.
+   * - tree: the This PC tree: which branches are open (This PC shows its drives; each drive stays folded until
+   *   opened), and the folders under each.
+   * - fold: Home sections the user folded away.
+   */
   const st = {
     path: (typeof kept.path === 'string' && kept.path) || OS.args.path || 'home:',
     entries: [],
@@ -56,34 +61,24 @@ LiteOS.ready((OS) => {
     anchor: null,
     back: [],
     fwd: [],
-    /** The open folder's view and sort (folderLook below): set on load, each folder keeps its own. */
     view: 'grid',
     sort: 'name',
     dir: 'asc',
-    /** The Details pane: closed until the user opens it. */
     details: pref('details', '0') === '1',
     query: '',
     usage: null,
     renaming: null,
-    /**
-     * The This PC tree: which branches are open (This PC shows its drives; each drive stays folded until opened), and
-     * the folders under each.
-     */
     tree: { open: new Set((() => { try { return JSON.parse(pref('tree', '["device:"]')); } catch (e) { return ['device:']; } })()), kids: new Map() },
-    /** Home sections the user folded away. */
     fold: new Set(pref('fold', '').split(',').filter(Boolean)),
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Folder views
-  |--------------------------------------------------------------------------
-  |
-  | Each folder keeps its own view and sort. A folder that was never set uses the nearest parent folder that was,
-  | and with none, medium icons sorted by name, A to Z. Home, This PC, Recent, Search and the Trash each have their
-  | own, with no parent. Kept per account (several people can share one browser).
-  |
-  */
+  /**
+   * Folder views
+   *
+   * Each folder keeps its own view and sort. A folder that was never set uses the nearest parent folder that was,
+   * and with none, medium icons sorted by name, A to Z. Home, This PC, Recent, Search and the Trash each have their
+   * own, with no parent. Kept per account (several people can share one browser).
+   */
   const LOOK_DEFAULT = { view: 'grid', sort: 'name', dir: 'asc' };
   const lookKey = () => 'folders.' + ((OS.user && (OS.user.id || OS.user.username)) || '');
   let looks = (() => { try { return JSON.parse(pref(lookKey(), '{}')) || {}; } catch (e) { return {}; } })();
@@ -94,11 +89,13 @@ LiteOS.ready((OS) => {
     const up = rest.replace(/\/[^/]*\/?$/, '') || '/';
     return (u ? u[1] : '') + up;
   }
+
   function folderLook(path) {
     for (let p = path; p; p = lookParent(p)) if (looks[p]) return Object.assign({}, LOOK_DEFAULT, looks[p]);
     return Object.assign({}, LOOK_DEFAULT);
   }
   function applyLook(path) { const l = folderLook(path); st.view = l.view; st.sort = l.sort; st.dir = l.dir; }
+
   /**
    * A change is saved for the open folder alone: its subfolders follow it unless they have their own. The saved looks
    * are read again first, since another window may have saved.
@@ -119,15 +116,12 @@ LiteOS.ready((OS) => {
   const mode = () => (st.path === 'home:' ? 'home' : st.path === 'device:' ? 'device' : st.path === 'trash:' ? 'trash' : st.path === 'recent:' ? 'recent' : st.path === 'search:' ? 'search' : isUsb(st.path) ? 'usb' : isOther(st.path) ? 'other' : 'folder');
   const isFolder = () => mode() === 'folder';
 
-  /*
-  |--------------------------------------------------------------------------
-  | Other accounts' drives (administrators, when Settings › Accounts allows it)
-  |--------------------------------------------------------------------------
-  |
-  | Listed under This PC as Users; each opens read-only ("user:<name>:/path", read through the SDK with the owner set:
-  | each opening is logged and the owner is told). Open, Copy and Copy to My drive work; nothing there can change.
-  |
-  */
+  /**
+   * Other accounts' drives (administrators, when Settings › Accounts allows it)
+   *
+   * Listed under This PC as Users; each opens read-only ("user:<name>:/path", read through the SDK with the owner set:
+   * each opening is logged and the owner is told). Open, Copy and Copy to My drive work; nothing there can change.
+   */
   const isOther = (p) => typeof p === 'string' && p.startsWith('user:');
   const otherOf = (p) => fs.otherOf(p);
   const otherPath = (owner, path) => 'user:' + owner + ':' + (path || '/');
@@ -140,18 +134,17 @@ LiteOS.ready((OS) => {
   }
   const ownerName = (owner) => { const u = ownersCache.find((x) => x.username === owner); return u ? u.name || u.username : owner; };
 
-  /*
-  |--------------------------------------------------------------------------
-  | USB drives (LiteLink)
-  |--------------------------------------------------------------------------
-  |
-  | On a LiteLink thin client, LiteLink's window.LiteLink offers the USB drives plugged into the device: they show under
-  | This PC next to My drive, open like folders (usb:<drive>:/path), copy to and from My drive, and eject. All of it
-  | waits for LiteLink to be detected and to allow USB drives; without it (an ordinary PC) none of this runs and Files
-  | is as it always was. A drive is read only unless the connection allows writing (no rename or delete either way).
-  |
-  */
-  /** window.LiteLink on a LiteLink device, null elsewhere (sdk.js). */
+  /**
+   * USB drives (LiteLink)
+   *
+   * On a LiteLink thin client, LiteLink's window.LiteLink offers the USB drives plugged into the device: they show
+   * under This PC next to My drive, open like folders (usb:<drive>:/path), copy to and from My drive, and eject. All
+   * of it waits for LiteLink to be detected and to allow USB drives; without it (an ordinary PC) none of this runs and
+   * Files is as it always was. A drive is read only unless the connection allows writing (no rename or delete either
+   * way).
+   *
+   * LL is window.LiteLink on a LiteLink device, null anywhere else.
+   */
   const LL = OS.device.api;
   const usb = { on: false, write: false, drives: [], free: new Map(), ejected: new Set() };
   const isUsb = (p) => typeof p === 'string' && p.startsWith('usb:');
@@ -161,8 +154,10 @@ LiteOS.ready((OS) => {
   const usbName = (id) => (usbDrive(id) || {}).name || 'USB drive';
   const usbEntry = (d) => ({ name: d.name, path: usbPath(d.id, '/'), type: 'drive', usb: true, id: d.id, size: d.size, fstype: d.fstype, model: d.model });
   const usbDrives = () => (usb.on ? usb.drives.map(usbEntry) : []);
+
   /** Where something is, read out: "KINGSTON", "KINGSTON › Reports". */
   const usbWhere = (p) => { const u = usbParse(p); return usbName(u.id) + (u.path === '/' ? '' : u.path.replace(/\//g, ' › ')); };
+
   /** A folder's parent: the drive's top folder goes up to This PC. */
   const parentOf = (p) => {
     if (isUsb(p)) { const u = usbParse(p); return u.path === '/' ? 'device:' : usbPath(u.id, util.dirname(u.path)); }
@@ -170,6 +165,7 @@ LiteOS.ready((OS) => {
     return p === '/' ? 'device:' : util.dirname(p);
   };
   const usbWritableHere = () => mode() === 'usb' && usb.write;
+
   /** Where items can be dropped or pasted: a My drive folder, or a folder on a drive that may be written. */
   const canDropOn = (p) => typeof p === 'string' && (p.startsWith('/') || (isUsb(p) && usb.write));
   const canPasteHere = () => isFolder() || usbWritableHere();
@@ -182,6 +178,7 @@ LiteOS.ready((OS) => {
     return list.map((e) => ({ name: e.name, path: usbPath(u.id, util.join(u.path, e.name)), type: e.dir ? 'dir' : 'file',
       ext: e.dir ? '' : util.ext(e.name), size: e.size, mtime: e.mtime, usb: true }));
   }
+
   /** One item on a drive (its type), from its folder's listing; the whole drive comes back as a folder. */
   async function usbStat(p) {
     const u = usbParse(p);
@@ -244,7 +241,6 @@ LiteOS.ready((OS) => {
     refresh();
     announce();
   }
-  /** My drive paths (pasted or dropped) → entries with their type. */
   const driveItems = (paths) => Promise.all(paths.map((p) => st.entries.find((x) => x.path === p) || fs.stat(p)));
 
   /** Opening a file on a drive copies it to Downloads first, then opens it there with its app. */
@@ -267,6 +263,7 @@ LiteOS.ready((OS) => {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (ex) { OS.notify(ex.message, { type: 'error', title: 'Couldn’t download ' + e.name }); }
   }
+
   /**
    * usbNewFolder
    *
@@ -310,6 +307,7 @@ LiteOS.ready((OS) => {
     } catch (ex) { OS.notify(ex.message, { type: 'error', title: 'Couldn’t eject ' + name }); }
   }
   const FS_NAMES = { vfat: 'FAT32', fat: 'FAT32', exfat: 'exFAT', ntfs: 'NTFS', ntfs3: 'NTFS' };
+
   /** A drive not opened yet: its top folder's listing says how much is free. */
   async function usbProps(e) {
     let free = usb.free.get(e.id);
@@ -349,6 +347,7 @@ LiteOS.ready((OS) => {
     if (st.tree.open.has('device:')) await loadKids('device:');
     renderSide();
   }
+
   /**
    * Nothing happens when USB drives are off for this connection. A drive pulled out without Eject is reported (after
    * Eject, "Safe to remove" has been said already).
@@ -379,11 +378,11 @@ LiteOS.ready((OS) => {
     }, () => {});
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Chrome
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Chrome
+   *
+   * The command bar, the navigation pane and its folder tree, and the path bar.
+   */
   $('[data-c=back]').innerHTML = I('back');
   $('[data-c=forward]').innerHTML = I('forward');
   $('[data-c=up]').innerHTML = I('up');
@@ -393,6 +392,7 @@ LiteOS.ready((OS) => {
   const SORT_ICON = '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3.5 7.5 7 4l3.5 3.5M17 20V4M13.5 16.5 17 20l3.5-3.5"/></svg>';
   const cmdBtn = (c, label, icon, on, chev) => '<button class="cmd-btn" data-c="' + c + '"' + (on ? '' : ' disabled') + '>' + icon + '<span>' + label + '</span>' + (chev ? '<span class="chev">' + I('down', 12) + '</span>' : '') + '</button>';
   const cmdIcon = (c, label, icon, on) => '<button class="icon-btn cmd-ico" data-c="' + c + '" title="' + label + '" aria-label="' + label + '"' + (on ? '' : ' disabled') + '>' + I(icon) + '</button>';
+
   /**
    * renderCmd
    *
@@ -432,7 +432,6 @@ LiteOS.ready((OS) => {
       '<button class="cmd-btn' + (st.details ? ' active' : '') + '" data-c="details" aria-pressed="' + st.details + '" title="Details pane (Alt+Shift+P)">' + I('panel') + '<span>Details</span></button>');
     $('#cmdbar').innerHTML = h;
   }
-  /** The bar's "more" menu: selection, refresh and opening elsewhere. */
   function moreMenu(at) {
     const all = st.entries.map((e) => e.path);
     OS.menu([
@@ -463,6 +462,7 @@ LiteOS.ready((OS) => {
     if (!kids) return '';
     return kids.map((k) => sideRow(k.path, k.name, k.type === 'drive' ? (k.usb ? 'place.removable' : 'place.drive') : folderIcon(k.path), { depth, leaf: k.type === 'dir' && k.count === 0 }) + treeRows(k.path, depth + 1)).join('');
   }
+
   function renderSide() {
     const side = $('#side');
     const top = side.scrollTop;
@@ -472,6 +472,7 @@ LiteOS.ready((OS) => {
       sideRow('trash:', 'Trash', 'place.trash', { depth: 0, leaf: true });
     side.scrollTop = top;
   }
+
   /**
    * The folders under a branch of the tree (the drives, under This PC), fetched when it is opened. A branch that is
    * gone, or can't be read, has nothing to open.
@@ -493,6 +494,7 @@ LiteOS.ready((OS) => {
     savePref('tree', JSON.stringify([...st.tree.open]));
     renderSide();
   }
+
   /** A folder just listed: its branch in the tree and its count in its parent's (so its arrow shows) are known now. */
   function syncTree(path, entries) {
     st.tree.kids.set(path, entries.filter((e) => e.type === 'dir' && !e.name.startsWith('.'))
@@ -501,6 +503,7 @@ LiteOS.ready((OS) => {
     const me = up && up.find((k) => k.path === path);
     if (me && me.type === 'dir') me.count = entries.length;
   }
+
   /** After a change on the drive: fetch the open branches again. */
   const loadTree = () => Promise.all([...st.tree.open].map(loadKids)).then(renderSide);
 
@@ -534,11 +537,6 @@ LiteOS.ready((OS) => {
     $('[data-c=up]').disabled = m !== 'folder' && m !== 'usb' && m !== 'other';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Data
-  |--------------------------------------------------------------------------
-  */
   /**
    * Home keeps Quick access in pin order, then Recent, newest first. This PC lists My drive first, then the USB drives.
    */
@@ -561,6 +559,7 @@ LiteOS.ready((OS) => {
   let loadSeq = 0;
   let busyTimer = 0;
   const setBusy = (on) => { clearTimeout(busyTimer); if (on) busyTimer = setTimeout(() => document.body.classList.add('loading'), 150); else document.body.classList.remove('loading'); };
+
   /**
    * load
    *
@@ -603,20 +602,20 @@ LiteOS.ready((OS) => {
 
   const refresh = () => { load(st.path, { keepHistory: true, keepSel: true, quiet: true }); loadUsage(); loadTree(); };
   const loadUsage = () => fs.usage().then((u) => { st.usage = u; renderStatus(); }).catch(() => {});
-  /** Home: the pinned folders, then the files opened or saved lately. */
   async function homeEntries() {
     const recent = await fs.recent().catch(() => []);
     return pins().map((p) => ({ name: util.basename(p), path: p, type: 'dir', pin: true })).concat((recent || []).slice(0, 40));
   }
   const selEntries = () => st.entries.filter((e) => st.sel.has(e.path));
+
   /** What Delete acts on: a pin on Home is a shortcut to its folder, so it isn't trashed from there. */
   const selPaths = () => selEntries().filter((e) => !e.pin).map((e) => e.path);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Render
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Render
+   *
+   * File kinds, the folder view (Home, This PC, lists), status bar and Details.
+   */
   function kindOf(e) {
     if (e.type === 'dir') return 'Folder';
     const app = window.LOS_appForFile(e.name);
@@ -772,11 +771,11 @@ LiteOS.ready((OS) => {
       '<dt>Modified</dt><dd>' + esc(util.formatDate(e.mtime)) + '</dd><dt>Location</dt><dd>' + esc(loc) + '</dd></dl>';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Actions
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Actions
+   *
+   * Opening, making, renaming, deleting, pasting and uploading items; menus.
+   */
   function go(path) {
     if (path === st.path) return;
     st.renaming = null;
@@ -965,7 +964,6 @@ LiteOS.ready((OS) => {
     OS.menu(items, at);
   }
 
-  /** An item in another account's drive: open it, copy it (Paste in My drive), or copy it straight to a folder there. */
   function otherItemMenu(e, at) {
     const multi = st.sel.size > 1;
     const paths = () => [...st.sel].filter(isOther);
@@ -981,7 +979,6 @@ LiteOS.ready((OS) => {
     OS.menu(items, at);
   }
 
-  /** An item on a USB drive: open it, copy it (Paste in My drive), or copy it straight to a folder there. */
   function usbItemMenu(e, at) {
     const multi = st.sel.size > 1;
     const paths = () => [...st.sel].filter(isUsb);
@@ -1003,6 +1000,7 @@ LiteOS.ready((OS) => {
   function pinItem(p) {
     return isPinned(p) ? { label: 'Unpin from Quick access', icon: 'unpin', action: () => setPinned(p, false) } : { label: 'Pin to Quick access', icon: 'pin', action: () => setPinned(p, true) };
   }
+
   /**
    * A folder in the pane or a pin on Home: open it, or pin and unpin it. Pins follow the user to other devices, so
    * never a USB drive's folder.
@@ -1013,17 +1011,15 @@ LiteOS.ready((OS) => {
     OS.menu(items, at);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | This PC
-  |--------------------------------------------------------------------------
-  |
-  | A drive's menu and the background's, like Explorer's "This PC".
-  |
-  */
+  /**
+   * This PC
+   *
+   * A drive's menu and the background's, like Explorer's "This PC".
+   */
   function driveProps(e) {
     propsDialog({ name: e.name, icon: e.icon ? fs.rawUrl(e.icon) : DISK, type: 'LiteOS Drive', capacity: e.quota, free: Math.max(0, e.quota - e.used) });
   }
+
   /**
    * propsDialog
    *
@@ -1146,19 +1142,18 @@ LiteOS.ready((OS) => {
     ].concat(['sep'], termItem(st.path), window.LOS_opensWithCode(st.path, true) ? [{ label: 'Open with Code', icon: 'code', action: () => OS.open('code', { folder: st.path }) }] : []), at);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | View and Sort by
-  |--------------------------------------------------------------------------
-  |
-  | View and Sort by, as submenus (the background menu) and on their own (toolbar buttons).
-  |
-  */
-  /** The Explorer set; 'grid' (medium icons) and 'list' (details) keep their old names so saved choices still apply. */
+  /**
+   * View and Sort by
+   *
+   * View and Sort by, as submenus (the background menu) and on their own (toolbar buttons).
+   *
+   * The Explorer set; 'grid' (medium icons) and 'list' (details) keep their old names so saved choices still apply.
+   */
   const VIEWS = [['xl', 'Extra large icons', 'square'], ['lg', 'Large icons', 'square'], ['grid', 'Medium icons', 'grid'], ['sm', 'Small icons', 'grid'],
     ['compact', 'List', 'ul'], ['list', 'Details', 'list'], ['tiles', 'Tiles', 'grid'], ['content', 'Content', 'table']]
     .map(([v, label, icon], i) => [v, label, icon, 'Ctrl+Shift+' + (i + 1)]);
   const ICON_VIEWS = { xl: 96, lg: 64, grid: 48, sm: 20 };
+
   /** The Trash only has a details view (it needs the original location and deleted columns). */
   const curView = () => (mode() === 'trash' || !VIEWS.some(([v]) => v === st.view) ? 'list' : st.view);
   const viewLabel = () => VIEWS.find(([v]) => v === curView())[1];
@@ -1180,6 +1175,7 @@ LiteOS.ready((OS) => {
       { label: 'Descending', checked: st.dir === 'desc', action: () => setDir('desc') },
     ];
   }
+
   /** "New" entries for the file types whose app is installed (a missing app must not break the menu). */
   const newTypeItems = () => NEW_TYPES.filter((t) => window.LOS_app(t.app))
     .map((t) => ({ label: t.label, icon: window.LOS_app(t.app).icon, action: () => newItem(t) }));
@@ -1211,11 +1207,11 @@ LiteOS.ready((OS) => {
     render();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Events
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Events
+   *
+   * Command bar clicks, the selection rectangle, double-click, menus and keys.
+   */
   document.addEventListener('click', (ev) => {
     const tw = ev.target.closest('[data-tw]');
     if (tw) { toggleTree(tw.dataset.tw); return; }
@@ -1266,6 +1262,7 @@ LiteOS.ready((OS) => {
   });
 
   const content = $('#content');
+
   /**
    * A press on empty space (not on the scrollbar) draws a selection rectangle; in Details, a press beside the name (not
    * on it) draws one too, as in Explorer. A multi-selection is kept when starting a drag.
@@ -1292,6 +1289,7 @@ LiteOS.ready((OS) => {
       if (!st.sel.has(p)) select([p]);
     }
   });
+
   /**
    * marquee
    *
@@ -1415,11 +1413,11 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Search
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Search
+   *
+   * Typing in the search box lists matches after a pause; clearing goes back.
+   */
   const search = $('#search');
   search.addEventListener('input', util.debounce(() => {
     st.query = search.value.trim();
@@ -1437,18 +1435,15 @@ LiteOS.ready((OS) => {
     cmdbar.scrollLeft += ev.deltaY;
   }, { passive: false });
 
-  /** Upload input. */
   $('#upload').addEventListener('change', (ev) => { upload(ev.target.files); ev.target.value = ''; });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Drag and drop
-  |--------------------------------------------------------------------------
-  |
-  | OS files -> upload; internal items -> move into folders / trash.
-  |
-  */
+  /**
+   * Drag and drop
+   *
+   * OS files -> upload; internal items -> move into folders / trash.
+   */
   const main = $('#main');
+
   /**
    * Dragged items travel in the drag data (this MIME type), so another Files window can receive them; local dragPaths
    * only tells "this window started the drag".
@@ -1549,12 +1544,13 @@ LiteOS.ready((OS) => {
     } catch (ex) { OS.notify(ex.message, { type: 'error', title: ev.ctrlKey ? 'Couldn’t copy items' : 'Couldn’t move items' }); }
   });
 
-  /** Theme changes don't need a re-render (CSS variables), but settings like wallpaper don't affect Files. */
   OS.win.keepState(() => ({ path: st.path === 'search:' ? (st.back[st.back.length - 1] || 'home:') : st.path, scroll: $('#content').scrollTop }));
+
   /**
    * A USB drive's folder (after a reload, or opened in a new window) only where LiteLink is: it lists the drives first.
    */
   const start = ['home:', 'device:', 'trash:', 'recent:'].includes(st.path) || st.path.startsWith('/') ? st.path : isUsb(st.path) && LL ? st.path : 'home:';
+
   /** Other apps can ask Files to highlight a file: LiteOS.open('files', { path: dir, select: file }). */
   (isUsb(start) ? LL.ready.then(() => LL.storage.list()).then((d) => { usb.drives = d; }, () => {}) : Promise.resolve())
     .then(() => load(start, { keepHistory: true })).then(() => {
@@ -1563,6 +1559,7 @@ LiteOS.ready((OS) => {
   });
   loadUsage();
   loadTree();
+
   /** Pins changed (here, in another Files window or on another device): the pane and Home follow. */
   let pinKey = JSON.stringify(pins());
   OS.onSettings(() => {

@@ -1,48 +1,45 @@
-/*
-|--------------------------------------------------------------------------
-| LiteOS shell
-|--------------------------------------------------------------------------
-|
-| The shell Code's terminal and the Terminal app share: a fixed set of file commands written in JavaScript, each going
-| through the same SDK calls as Files and staying inside a root folder (Code: the project; Terminal: the whole drive).
-| There is no server shell: nothing typed runs on the host or the device, and there are no network commands.
-|
-| The language is a small part of a Unix shell's: pipes (ls | grep txt), redirection (> file, >> file, < file,
-| 2> file, 2>&1, /dev/null), chaining (;, && and || by the exit status), quoting ('…' as typed, "…" with $NAME
-| expanded, \ escapes), * ? [...] patterns, ~, variables ($HOME, $PWD, $USER, $?, NAME=value, export, unset), aliases
-| (alias ll='ls -1') and # comments. A pipe hands on the lines a command prints, once it has finished; errors and
-| notes (the dimmed lines) still show on the screen. Not here: running in the background (&), $(…) and `…`.
-|
-| Scripts (sh file, source file, the start-up file, and one-liners typed at the prompt) add if/elif/else/fi, for … in
-| … do … done, while and until, break and continue, $1 … $9, $#, $@ and $0, and exit N; a loop gives the page back every
-| few rounds, so Ctrl+C can stop it. Commands end with an exit status (0 for success) that if, while, && and || test.
-| $(( … )) works out whole-number arithmetic: + - * / %, comparisons, && ||, brackets and variables by name.
-|
-| LOS_shell.create(o) wires one shell to its page: o.out (the log), o.input (the line), o.prompt (its label), o.root()
-| (the root folder, or null), and these, all optional:
-|   o.home()        where cd with no folder goes (default: the root)
-|   o.rootLabel(r)  the root's name in the prompt (default: "My Drive" for /, else its folder name)
-|   o.promptLabel(cwd)  the prompt before its $ (default: the root's name and the path under it)
-|   o.outside       the start of the message for a path outside the root
-|   o.noRoot        what is said when there is no root
-|   o.open(path)    the open command (left out of help without it)
-|   o.helpText      help's text for a command, by its usage: { 'cd [path]': '...' }
-|   o.extra         more commands: { name: { help: [usage, text], fn(args, shell) } }
-|   o.history       an array of past lines to use (and fill); o.remember(line) after each line is kept
-|   o.maxLog()      the lines kept in the log (default 3,000)
-|   o.scroller      the element that scrolls (default o.out)
-|   o.onCwd(path)   after the folder changes; o.onSearch() on Ctrl+R
-|   o.tilde(word)   a word starting with ~ as a path (~, ~/x, ~sam/x); o.tildeNames() the names Tab offers after ~
-|   o.confirm(opts) a confirm dialog; o.changed(dir), o.removed(paths), o.moved(srcs, intoDir, toPath) after changes
-|   o.env           variables to start with ({ USER: 'sam' }); HOME and PWD are always the shell's own
-|   o.onExit()      exit typed at the prompt (Terminal closes the tab)
-|
-| shell.runQuiet(text, label) runs a script (a start-up file) in this shell, without echoing its lines.
-|
-| More commands (text tools, du, df, date, zip, trash…) are in shell/commands.js, loaded beside this file when the page
-| wants them: create() adds what LOS_shellMore.commands(helpers) gives.
-|
-*/
+/**
+ * LiteOS shell
+ *
+ * The shell Code's terminal and the Terminal app share: a fixed set of file commands written in JavaScript, each going
+ * through the same SDK calls as Files and staying inside a root folder (Code: the project; Terminal: the whole drive).
+ * There is no server shell: nothing typed runs on the host or the device, and there are no network commands.
+ *
+ * The language is a small part of a Unix shell's: pipes (ls | grep txt), redirection (> file, >> file, < file,
+ * 2> file, 2>&1, /dev/null), chaining (;, && and || by the exit status), quoting ('…' as typed, "…" with $NAME
+ * expanded, \ escapes), * ? [...] patterns, ~, variables ($HOME, $PWD, $USER, $?, NAME=value, export, unset), aliases
+ * (alias ll='ls -1') and # comments. A pipe hands on the lines a command prints, once it has finished; errors and
+ * notes (the dimmed lines) still show on the screen. Not here: running in the background (&), $(…) and `…`.
+ *
+ * Scripts (sh file, source file, the start-up file, and one-liners typed at the prompt) add if/elif/else/fi, for … in
+ * … do … done, while and until, break and continue, $1 … $9, $#, $@ and $0, and exit N; a loop gives the page back every
+ * few rounds, so Ctrl+C can stop it. Commands end with an exit status (0 for success) that if, while, && and || test.
+ * $(( … )) works out whole-number arithmetic: + - * / %, comparisons, && ||, brackets and variables by name.
+ *
+ * LOS_shell.create(o) wires one shell to its page: o.out (the log), o.input (the line), o.prompt (its label), o.root()
+ * (the root folder, or null), and these, all optional:
+ *   o.home()        where cd with no folder goes (default: the root)
+ *   o.rootLabel(r)  the root's name in the prompt (default: "My Drive" for /, else its folder name)
+ *   o.promptLabel(cwd)  the prompt before its $ (default: the root's name and the path under it)
+ *   o.outside       the start of the message for a path outside the root
+ *   o.noRoot        what is said when there is no root
+ *   o.open(path)    the open command (left out of help without it)
+ *   o.helpText      help's text for a command, by its usage: { 'cd [path]': '...' }
+ *   o.extra         more commands: { name: { help: [usage, text], fn(args, shell) } }
+ *   o.history       an array of past lines to use (and fill); o.remember(line) after each line is kept
+ *   o.maxLog()      the lines kept in the log (default 3,000)
+ *   o.scroller      the element that scrolls (default o.out)
+ *   o.onCwd(path)   after the folder changes; o.onSearch() on Ctrl+R
+ *   o.tilde(word)   a word starting with ~ as a path (~, ~/x, ~sam/x); o.tildeNames() the names Tab offers after ~
+ *   o.confirm(opts) a confirm dialog; o.changed(dir), o.removed(paths), o.moved(srcs, intoDir, toPath) after changes
+ *   o.env           variables to start with ({ USER: 'sam' }); HOME and PWD are always the shell's own
+ *   o.onExit()      exit typed at the prompt (Terminal closes the tab)
+ *
+ * shell.runQuiet(text, label) runs a script (a start-up file) in this shell, without echoing its lines.
+ *
+ * More commands (text tools, du, df, date, zip, trash…) are in shell/commands.js, loaded beside this file when the page
+ * wants them: create() adds what LOS_shellMore.commands(helpers) gives.
+ */
 (function () {
   'use strict';
 
@@ -51,6 +48,7 @@
   const MAX_LOG = 3000;
   const MAX_GREP_FILE = 2 * 1024 * 1024;
   const MAX_WALK = 5000;
+
   /** Lines a pipe or a redirection carries from one command. */
   const MAX_PIPE = 100000;
   const BINARY = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'mp4', 'webm', 'ogv', 'mov', 'm4v', 'mp3', 'wav', 'ogg', 'oga', 'm4a', 'flac', 'aac',
@@ -167,6 +165,7 @@
     words.tildes = tildes;
     return words;
   }
+
   /**
    * A line as the shell language's tokens: words, each a list of parts with how they were quoted (q: null, '"' or
    * "'"; an escaped character is a part quoted "'", so nothing expands it), and operators: | > >> < ; && || 2> 2>>
@@ -184,6 +183,7 @@
     const end = () => { if (word) toks.push({ word }); word = null; };
     const op = (o) => { end(); toks.push({ op: o }); };
     const noSubst = () => new Error('Command substitution ($(…) and `…`) isn’t supported.');
+
     /** $(( … )): the expression is a part of its own (q 'a'), worked out when the word is. -> the index after )) */
     const arith = (i) => {
       let depth = 0;
@@ -275,7 +275,6 @@
   }
 
   const KEYWORDS = ['if', 'then', 'elif', 'else', 'fi', 'for', 'in', 'do', 'done', 'while', 'until'];
-  /** A word that is a keyword (if, then, fi, for, do, done…), plain as typed. */
   const kwOf = (t) => (t && t.word && t.word.length === 1 && t.word[0].q === null && KEYWORDS.includes(t.word[0].t) ? t.word[0].t : null);
 
   /** A script's tokens, line by line, each line ending in a ; (a line ending in \ goes on to the next). */
@@ -289,6 +288,7 @@
     });
     return toks;
   }
+
   /**
    * A script as blocks: { t: 'cmd', toks } (a command line: pipes, && and || in it), { t: 'if', branches: [{ cond,
    * body }], els }, { t: 'for', name, words (null: $@), body }, { t: 'while', until, cond, body }. Each command line
@@ -296,7 +296,6 @@
    */
   function parseScript(toks) {
     const err = (i, msg) => { const t = toks[Math.min(i, toks.length - 1)]; return new Error((t && t.line ? 'line ' + t.line + ': ' : '') + msg); };
-    /** After fi or done: the end of the line, or ; */
     const after = (pos, kw) => { if (toks[pos] && toks[pos].op !== ';') throw err(pos, 'Put ; or a new line after ' + kw); return pos; };
     function list(pos, stops) {
       const nodes = [];
@@ -374,6 +373,7 @@
     }
     return list(0, []).nodes;
   }
+
   /** break, continue and exit leave the blocks they are in. */
   class Flow { constructor(kind, code) { this.kind = kind; this.code = code; } }
 
@@ -440,6 +440,7 @@
     let printed = 0;
     const history = o.history || [];
     let histAt = history.length;
+
     /**
      * The language's state: variables and aliases (this shell's own, not shared between tabs), the last exit
      * status, and, while a command of a pipe or a redirection runs, where its lines go (sink, errSink: arrays) and
@@ -451,6 +452,7 @@
     let sink = null;
     let errSink = null;
     let stdin = null;
+
     /** Scripts: their values ($1…, $0), how deep in scripts and loops this is. */
     let posArgs = [];
     let arg0 = 'liteos';
@@ -474,6 +476,7 @@
     /** A line in the log; once a command is stopped (Ctrl+C) what it still prints is dropped, unless forced. */
     function print(text, cls, force) {
       if (cancelled && !force) return;
+
       /** Inside a pipe or a redirection: errors to errSink when there is one; output (not the dimmed notes) to sink. */
       const to = force ? null : cls === 'err' ? errSink : cls === 'sys' ? null : sink;
       if (to) { if (to.length < MAX_PIPE) to.push(String(text)); else to.over = true; return; }
@@ -495,6 +498,7 @@
       while (out.childNodes.length > keep) out.firstChild.remove();
       return d;
     }
+
     /** A line as it was typed: the prompt in its own colour (span.term-ps), then the command. */
     function echo(rest) {
       const ps = o.prompt.textContent || '$';
@@ -507,7 +511,7 @@
       d.appendChild(s);
       d.appendChild(document.createTextNode(' ' + rest));
     }
-    /** Tab's choices on one line, folders and files each in their colour. */
+
     /** How many characters fit across the log (80 where it can't be measured). */
     function columns() {
       try {
@@ -518,6 +522,7 @@
         return w > 0 && cw > 0 ? Math.max(20, Math.floor(w / cw)) : 80;
       } catch (e) { return 80; }
     }
+
     /**
      * A listing as ls lays it out: names in columns across the width, filled top to bottom, two spaces apart, folders
      * and files each in their colour; one a line with -1 (or when a name is wider than the window).
@@ -571,6 +576,7 @@
       if (cwd === '/') return p.slice(1);
       return p === r ? '/' : p.slice(r === '/' ? 0 : r.length);
     }
+
     /** A path's entry, or null when it isn't there; an error marked keep (refused, not missing) is said as it is. */
     async function stat(p) { try { return await OS.fs.stat(p); } catch (e) { if (e && e.keep) throw e; return null; } }
     async function need(p, type) {
@@ -625,6 +631,7 @@
           const p = resolve(t);
           if ((await need(p)).type !== 'dir') continue;
           if (targets.length > 1) print(shown(p) + ':', 'sys');
+
           /** Names starting with a dot (LiteOS's own .apps) only with -a, as ls does. */
           const list = (await OS.fs.list(p)).filter((e) => f.a || e.name[0] !== '.');
           if (!list.length) print('(empty)', 'sys');
@@ -686,6 +693,7 @@
         if (!rest.length || rest.length > 2) throw new Error('grep needs a pattern and, optionally, a path');
         let re;
         try { re = new RegExp(rest[0], f.i ? 'i' : ''); } catch (e) { throw new Error('Not a valid pattern: ' + e.message); }
+
         /** With only a pattern, the lines handed to it (ls | grep txt); exit status 1 when none match, as grep. */
         if (rest.length === 1 && stdin) { const hit = stdin.filter((l) => re.test(l) !== !!f.v); if (!f.q) hit.forEach((l) => print(l)); return hit.length > 0; }
         const p = resolve(rest[1] || '.');
@@ -762,6 +770,7 @@
         [...new Set(paths.map(dirname))].forEach(changed);
         print('Moved ' + (paths.length === 1 ? shown(paths[0]) : paths.length + ' items') + ' to the Trash.', 'sys');
       },
+
       /** -n is accepted and changes nothing: the log holds whole lines. */
       echo(args) { print((args[0] === '-n' ? args.slice(1) : args).join(' ')); },
       export(args) {
@@ -800,7 +809,6 @@
       },
     };
 
-    /** The more commands (shell/commands.js), handed what they need of this shell. */
     if (window.LOS_shellMore) {
       Object.assign(commands, window.LOS_shellMore.commands({
         OS, print, resolve, shown, rel, need, stat, readText, walk, lines, flags, changed, removed, basename, dirname,
@@ -872,14 +880,12 @@
       return out;
     }
     const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k);
-    /** The commands with their usage and text, as help lists them (this shell's own wording and extras). */
     function helpList() {
       const more = window.LOS_shellMore ? window.LOS_shellMore.HELP : [];
       const list = HELP.slice(0, -1).concat(more, HELP.slice(-1)).map(([c, d]) => [c, (o.helpText && o.helpText[c]) || d]).filter((h) => h[0] !== 'open <file>' || o.open);
       Object.keys(extra).forEach((k) => { if (extra[k].help) list.push(extra[k].help); });
       return list;
     }
-    /** One command's help: its usage, what it does, its options and an example. */
     function usage(name) {
       const h = helpList().find(([c]) => c.split(' ')[0] === name);
       if (!h) { print(name + ': no such command. Type help for the list.', 'err'); return; }
@@ -897,11 +903,13 @@
       if (!p) return '/';
       return !r || r === '/' ? p : p === r ? '/' : p.slice(r.length);
     }
+
     /** HOME and PWD are always the shell's own. */
     function varsNow() {
       vars.HOME = rel(o.home ? o.home() : lastRoot);
       vars.PWD = rel(cwd);
     }
+
     /** $NAME, ${NAME}, $?, a script's $1 … $9 (${10}), $#, $@, $* and $0 in a word's text; an unknown name is empty. */
     const subst = (t) => t.replace(/\$(\?|#|@|\*|[0-9]|[A-Za-z_][A-Za-z0-9_]*|\{(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|#)\})/g, (m, n) => {
       const k = n.replace(/^\{|\}$/g, '');
@@ -911,6 +919,7 @@
       if (/^[0-9]+$/.test(k)) return k === '0' ? arg0 : posArgs[+k - 1] || '';
       return hasOwn(vars, k) ? String(vars[k]) : '';
     });
+
     /**
      * $(( … )): whole numbers with + - * / % (division rounds toward 0), < <= > >= == != (1 or 0), && || !, brackets,
      * $NAME or a bare name (an unset or empty one is 0).
@@ -965,11 +974,13 @@
       if (k < T.length) throw bad();
       return v;
     }
+
     /** A word's words: "$@" (or $@, $*) alone is each of the script's values; any other word is one. */
     function wordsOf(parts) {
       if (parts.length === 1 && parts[0].q !== "'" && /^\$[@*]$/.test(parts[0].t)) return posArgs.map((a) => ({ text: a, glob: false, tilde: false }));
       return [wordOf(parts)];
     }
+
     /** A word's text with its variables in, and whether it is a pattern (*, ? or [ unquoted) or starts with ~. */
     function wordOf(parts) {
       let text = '';
@@ -982,6 +993,7 @@
       });
       return { text, glob, tilde: !!parts[0] && parts[0].q === null && parts[0].t[0] === '~' };
     }
+
     /** Aliases: a command's first word, plain as typed, becomes the alias's own words (an alias inside itself stays). */
     function applyAliases(toks, seen) {
       const res = [];
@@ -1012,14 +1024,15 @@
         try { words = await expand(words0); } catch (e) { print(e.message, 'err'); return 1; }
         const [name, ...args] = words;
         const fn = hasOwn(extra, name) ? (a) => extra[name].fn(a, shell) : hasOwn(commands, name) ? commands[name] : null;
-        /** Any command with --help (or -h alone) says how it's used instead of running. */
         if (fn && (args.includes('--help') || (args.length === 1 && args[0] === '-h'))) { usage(name); return 0; }
         if (!fn) { print(name + ': command not found. Type help for the list.', 'err'); return 127; }
         busy = true;
+
         /** Ctrl+C ends the wait at once; what the command still does in the background prints nothing. */
         const stop = new Promise((res) => { stopNow = res; });
         try {
           const r = await Promise.race([Promise.resolve().then(() => fn(args)), stop]);
+
           /** A command's exit status: a number it gives back, 1 for false, else 0. */
           return cancelled ? 130 : typeof r === 'number' ? r : r === false ? 1 : 0;
         } catch (e) {
@@ -1034,6 +1047,7 @@
         [sink, errSink, stdin] = before;
       }
     }
+
     /** What a redirection collected, written to its file (> replaces, >> adds to the end; /dev/null keeps nothing). */
     async function writeOut(t, buf) {
       if (t.path === '/dev/null') return;
@@ -1047,6 +1061,7 @@
       changed(dirname(p));
       if (buf.over) print('… only the first ' + MAX_PIPE.toLocaleString() + ' lines went to ' + shown(p), 'sys');
     }
+
     /** One command of a pipe: its NAME=value words, its redirections, then the command. -> { code, out } */
     async function runStage(stage, input, piped) {
       const capture = piped ? [] : null;
@@ -1092,6 +1107,7 @@
         return { code: 1, out: capture };
       }
     }
+
     /** A pipe: each command in turn, handed the lines the one before printed. -> the last one's exit status */
     async function runPipeline(stages) {
       let input = null;
@@ -1104,6 +1120,7 @@
       }
       return code;
     }
+
     /** A line or script is running: Ctrl+C stops it, between commands too. */
     let running = false;
     async function exec(line, quiet) {
@@ -1120,6 +1137,7 @@
       try { nodes = parseScript(tokenize(line)); } catch (e) { print(e.message.replace(/^line 1: /, ''), 'err'); status = 2; return; }
       try { await runNodes(nodes); } catch (e) { if (!(e instanceof Flow)) print(e && e.message ? e.message : String(e), 'err'); }
     }
+
     /**
      * A command line in parts at ; && and ||. Each part takes its aliases just before it runs, so one made earlier on
      * the line already works (alias ll='ls -1'; ll). ; runs the next anyway, && only after success (exit status 0),
@@ -1145,6 +1163,7 @@
         }
       }
     }
+
     /** A loop's body once; true when break leaves the loop. Every few rounds the page gets a moment (Ctrl+C, drawing). */
     async function loopRound(body, i) {
       if (i % 25 === 24) await new Promise((r) => setTimeout(r, 0));
@@ -1156,7 +1175,6 @@
       }
       return false;
     }
-    /** Blocks of a script in turn (parseScript). */
     async function runNodes(nodes) {
       for (const n of nodes) {
         if (cancelled) { status = 130; return; }
@@ -1203,6 +1221,7 @@
         } finally { loopDepth--; }
       }
     }
+
     /**
      * A script file: sh runs it with its own variables, aliases and folder (what it changes is put back after), source
      * in this shell. $1 … are the values after its name. -> its exit status (the last command's, or exit N)
@@ -1260,6 +1279,7 @@
         posArgs = posArgs.slice(n);
       },
     });
+
     /** A script typed or kept in a file, run in this shell without echoing (the start-up file). */
     async function execText(text, label) {
       running = true;
@@ -1273,6 +1293,7 @@
       try { nodes = parseScript(scriptTokens(text)); } catch (e) { print((label ? label + ': ' : '') + e.message, 'err'); return; }
       try { await runNodes(nodes); } catch (e) { if (!(e instanceof Flow)) print(e && e.message ? e.message : String(e), 'err'); }
     }
+
     /** Commands typed while one is still running wait their turn instead of being lost. */
     let queue = Promise.resolve();
     function enqueue(line, quiet) { queue = queue.then(() => exec(line, quiet)).then(scroll, scroll); }
@@ -1293,6 +1314,7 @@
       const v = input.value.slice(0, input.selectionStart);
       const m = /(?:^|\s)((?:[^\s"'\\]|\\.)*)$/.exec(v);
       const word = m ? m[1] : '';
+
       /** The command being typed starts after the last | ; && or ||. */
       const seg = v.split(/\|\||&&|[|;]/).pop();
       const first = !/\S\s/.test(seg.replace(/^\s+/, '')) && !word.includes('/');
@@ -1304,6 +1326,7 @@
         input.setSelectionRange(c, c);
       };
       const common = (names) => names.reduce((acc, n) => { let i = 0; while (i < acc.length && i < n.length && acc[i].toLowerCase() === n[i].toLowerCase()) i++; return acc.slice(0, i); }, names[0]);
+
       /** ~ and an account's name (an administrator opening other drives). */
       if (!first && word[0] === '~' && !word.includes('/') && o.tildeNames) {
         const names = (await o.tildeNames()).map((n) => '~' + n).filter((n) => n.startsWith(word)).sort();
@@ -1406,6 +1429,7 @@
       focus() { root(); input.focus(); },
       clear: () => commands.clear(),
       cancel,
+
       /** Go to a folder without printing anything (a tab opened in a folder). -> whether it's there */
       async chdir(path) {
         const r = root();
@@ -1417,12 +1441,14 @@
         renderPrompt();
         return true;
       },
-      /** Put a line in the input, ready to run or change. */
       setInput(line) { input.value = line; input.setSelectionRange(line.length, line.length); histAt = history.length; },
+
       /** Run a command as if it was typed (keep: put it in the history too). */
       run(line, kept) { if (kept) keep(line); enqueue(line); },
+
       /** Run a file of lines (a start-up file) as if typed, without echoing them; blank lines and # comments skipped. */
       runQuiet(text, label) { queue = queue.then(() => execText(String(text || ''), label)).then(scroll, scroll); },
+
       /** Keep the current folder valid after the project changes (folder renamed or removed). */
       fix(from, to) {
         if (cwd && under(cwd, from)) { cwd = to ? to + cwd.slice(from.length) : lastRoot; renderPrompt(); }

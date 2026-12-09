@@ -1,19 +1,16 @@
-/*
-|--------------------------------------------------------------------------
-| Clock
-|--------------------------------------------------------------------------
-|
-| LiteOS Clock: timers, alarms, a stopwatch and world clocks.
-|
-| What it keeps is on the drive under /.apps/clock/ (alarms.json, timers.json, stopwatch.json, clocks.json). Alarms
-| and timers ring from the shell's reminders service (assets/js/reminders.js), which reads alarms.json and
-| timers.json, so they ring with this window closed, while LiteOS is open. Clock tells it about each change over the
-| BroadcastChannel "liteos.clock". Times are kept as moments (ms), so a running timer or stopwatch carries on while
-| Clock is closed.
-|
-| Mica: inside the desktop with Transparency effects on, the window is frosted glass and the page lets it through.
-|
-*/
+/**
+ * Clock
+ *
+ * Timers, alarms, a stopwatch and world clocks.
+ *
+ * What it keeps is on the drive under /.apps/clock/ (alarms.json, timers.json, stopwatch.json, clocks.json). Alarms
+ * and timers ring from the shell's reminders service (assets/js/reminders.js), which reads alarms.json and
+ * timers.json, so they ring with this window closed, while LiteOS is open. Clock tells it about each change over the
+ * BroadcastChannel "liteos.clock". Times are kept as moments (ms), so a running timer or stopwatch carries on while
+ * Clock is closed.
+ *
+ * Mica: inside the desktop with Transparency effects on, the window is frosted glass and the page lets it through.
+ */
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -25,14 +22,11 @@ LiteOS.ready((OS) => {
   const lang = navigator.language || undefined;
   if (OS.inShell) document.documentElement.classList.add('in-shell');
 
-  /*
-  |--------------------------------------------------------------------------
-  | Glyphs
-  |--------------------------------------------------------------------------
-  |
-  | In-app icons, LiteOS's line style.
-  |
-  */
+  /**
+   * Glyphs
+   *
+   * In-app icons, LiteOS's line style.
+   */
   const P = window.LOS_ICON_PATHS || {};
   Object.assign(P, {
     'ck-timers': 'M7 3h10 M7 21h10 M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 2.3A4 4 0 0 0 8 17.5V21 M16 3v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21',
@@ -70,11 +64,11 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion($('#tbRight'));
   })();
 
-  /*
-  |--------------------------------------------------------------------------
-  | The drive
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The drive
+   *
+   * Reads and writes Clock's JSON files and tells the shell when they change.
+   */
   let channel = null;
   try { channel = new BroadcastChannel('liteos.clock'); } catch (e) { /* the shell's five-minute reload catches up */ }
   const tellShell = (msg) => { if (channel) channel.postMessage(msg); };
@@ -100,18 +94,20 @@ LiteOS.ready((OS) => {
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Formatting
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Formatting
+   *
+   * Clock times, durations, stopwatch readings and timer lengths as text.
+   */
   const hour12 = (() => { try { const c = new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions(); return c.hour12 != null ? c.hour12 : /h1[12]/.test(c.hourCycle); } catch (e) { return false; } })();
   const pad = (n, w) => String(n).padStart(w || 2, '0');
+
   /** A clock time (hours and minutes) in the language's style; "07:30" style strings or a Date. */
   function clockText(h, m, zone) {
     const d = h instanceof Date ? h : new Date(2000, 0, 1, h, m);
     return d.toLocaleTimeString(lang, Object.assign({ hour: 'numeric', minute: '2-digit' }, zone ? { timeZone: zone } : {}));
   }
+
   /** h:mm:ss for timers (hours shown only when there are some). */
   function duration(ms, showHours) {
     const s = Math.max(0, Math.ceil(ms / 1000));
@@ -119,12 +115,14 @@ LiteOS.ready((OS) => {
     const m = Math.floor((s % 3600) / 60);
     return (h || showHours ? pad(h) + ':' : '') + pad(m) + ':' + pad(s % 60);
   }
+
   /** hh:mm:ss.cc for the stopwatch. */
   function swText(ms) {
     const cs = Math.floor(ms / 10);
     const s = Math.floor(cs / 100);
     return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60) + '.' + pad(cs % 100);
   }
+
   /** A timer's length in words, for its name when it's given none: "1 hour 30 minutes", "45 seconds". */
   function lengthName(ms) {
     const s = Math.round(ms / 1000);
@@ -144,6 +142,7 @@ LiteOS.ready((OS) => {
     if (m && !d) parts.push(m + (m === 1 ? ' minute' : ' minutes'));
     return parts.join(' ');
   }
+
   /**
    * Screen readers: what changed, said through a polite live region (laps, timers started, paused, reset and
    * finished). The same words twice in a row are still said: the region is emptied first.
@@ -153,6 +152,7 @@ LiteOS.ready((OS) => {
     sayEl.textContent = '';
     setTimeout(() => { sayEl.textContent = text; }, 60);
   }
+
   /** A stopwatch time in words, to the hundredth: "1 minute 5.32 seconds". */
   function swWords(ms) {
     const cs = Math.floor(ms / 10);
@@ -162,16 +162,15 @@ LiteOS.ready((OS) => {
     return [h && h + (h === 1 ? ' hour' : ' hours'), m && m + (m === 1 ? ' minute' : ' minutes'), s + ' seconds'].filter(Boolean).join(' ');
   }
 
-  /** The week as the language starts it. */
   const firstDay = (() => { const w = OS.settings.weekStart; if (w === 'sunday') return 0; if (w === 'monday') return 1; if (w === 'saturday') return 6; try { const l = new Intl.Locale(lang || 'en'); const i = (l.getWeekInfo && l.getWeekInfo()) || l.weekInfo; return i ? i.firstDay % 7 : 1; } catch (e) { return 1; } })();
   const weekOrder = Array.from({ length: 7 }, (_, i) => (firstDay + i) % 7);
   const dayName = (d, style) => new Date(2024, 0, 7 + d).toLocaleDateString(lang, { weekday: style || 'short' });
 
-  /*
-  |--------------------------------------------------------------------------
-  | State
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * State
+   *
+   * Alarms, timers, the stopwatch and world clocks, loaded with defaults.
+   */
   const data = { alarms: [], timers: [], stopwatch: { running: false, startedAt: 0, elapsed: 0, laps: [] }, clocks: [] };
   let view = 'timers';
 
@@ -186,11 +185,11 @@ LiteOS.ready((OS) => {
   }
   const save = (what) => writeJson(FILES[what], data[what]);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Views
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Views
+   *
+   * Switching between Timer, Alarm, Stopwatch and World clock.
+   */
   const main = $('#main');
   const nav = $('#nav');
   const TITLES = { timers: 'Timer', alarms: 'Alarm', stopwatch: 'Stopwatch', world: 'World clock' };
@@ -208,6 +207,7 @@ LiteOS.ready((OS) => {
   function head(title, sub) {
     return sub ? '<div class="ck-sub">' + esc(sub) + '</div>' : '';
   }
+
   /**
    * The management buttons, as Windows' Clock has them: a small bar at the bottom right. The pencil shows each row's
    * edit and delete buttons; + adds. Apart from the pencil, they run the same actions as in the page.
@@ -240,11 +240,11 @@ LiteOS.ready((OS) => {
     update();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Timers
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Timers
+   *
+   * The timer list, its live countdowns, and starting, pausing and resetting.
+   */
   const timerLeft = (t) => (t.state === 'running' ? t.endsAt - Date.now() : t.state === 'paused' ? t.left : t.ms);
   const timerDone = (t) => t.state === 'running' && t.endsAt <= Date.now();
 
@@ -296,12 +296,11 @@ LiteOS.ready((OS) => {
     update();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Alarms
-  |--------------------------------------------------------------------------
-  */
-  /** When an alarm rings next (ms), or null when it's off. */
+  /**
+   * Alarms
+   *
+   * When an alarm rings next (ms), or null when it's off.
+   */
   function nextRing(a, from) {
     if (!a.on) return null;
     const now = from || Date.now();
@@ -314,6 +313,7 @@ LiteOS.ready((OS) => {
     }
     return null;
   }
+
   /** A once alarm's moment: the next time its clock time comes round. */
   function onceAt(time) {
     const [h, m] = time.split(':').map(Number);
@@ -330,6 +330,7 @@ LiteOS.ready((OS) => {
     if (set.size === 2 && set.has(0) && set.has(6)) return 'Weekends';
     return weekOrder.filter((d) => set.has(d)).map((d) => dayName(d)).join(', ');
   }
+
   /** A once alarm that has rung is off. */
   function renderAlarms() {
     data.alarms.forEach((a) => { if (a.on && (!a.days || !a.days.length) && (!a.at || a.at <= Date.now())) a.on = false; });
@@ -364,22 +365,21 @@ LiteOS.ready((OS) => {
     updateAlarms();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Stopwatch
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Stopwatch
+   *
+   * The stopwatch's state and the time it has run, counting while running.
+   */
   const sw = () => data.stopwatch;
   const swNow = () => sw().elapsed + (sw().running ? Date.now() - sw().startedAt : 0);
-  /*
-  |--------------------------------------------------------------------------
-  | Keep on top
-  |--------------------------------------------------------------------------
-  |
-  | One timer alone in a small window that stays above the other windows (OS.win.compact), as Windows' Clock: its
-  | name, the time left, the progress and round Start/Pause and Reset buttons. The arrows (or Escape) go back to the
-  | whole of Clock, where the window was. Space starts and pauses it.
-  */
+
+  /**
+   * Keep on top
+   *
+   * One timer alone in a small window that stays above the other windows (OS.win.compact), as Windows' Clock: its
+   * name, the time left, the progress and round Start/Pause and Reset buttons. The arrows (or Escape) go back to the
+   * whole of Clock, where the window was. Space starts and pauses it.
+   */
   let mini = null;
   const miniTimer = () => data.timers.find((x) => x.id === mini) || null;
 
@@ -424,7 +424,6 @@ LiteOS.ready((OS) => {
     if (go.dataset.state !== label) { go.dataset.state = label; go.innerHTML = playing ? PAUSE : PLAY; go.title = label; go.setAttribute('aria-label', label); }
   }
 
-  /** Filled glyphs for the round start and pause button. */
   const PLAY = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8.5 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.7 4.5a.8.8 0 0 0-1.2.7z" fill="currentColor"/></svg>';
   const PAUSE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>';
   const FLAG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M6.5 21V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M6.5 4h12l-3 4.5 3 4.5h-12z" fill="currentColor"/></svg>';
@@ -470,7 +469,6 @@ LiteOS.ready((OS) => {
     renderStopwatch();
     update();
   }
-  /** A lap: kept, shown, and said with its time and the total. */
   function swLap() {
     const s = sw();
     if (!s.running) return;
@@ -483,15 +481,16 @@ LiteOS.ready((OS) => {
     update();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | World clocks
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * World clocks
+   *
+   * Time zones, city names, and how far ahead or behind here each zone is.
+   */
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'Europe/London', 'Europe/Paris', 'Africa/Nairobi', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney', 'America/New_York', 'America/Chicago', 'America/Los_Angeles']; } })();
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const cityOf = (z) => z.split('/').pop().replace(/_/g, ' ');
   const regionOf = (z) => z.includes('/') ? z.split('/')[0].replace(/_/g, ' ') : '';
+
   /** Minutes a zone is ahead of UTC at a moment. */
   function offsetOf(zone, t) {
     const d = new Date(t);
@@ -511,6 +510,7 @@ LiteOS.ready((OS) => {
     const amount = (h ? h + (h === 1 ? ' hour' : ' hours') : '') + (m ? (h ? ' ' : '') + m + ' min' : '');
     return when + ', ' + amount + (diff > 0 ? ' ahead' : ' behind');
   }
+
   /**
    * The map: land from world-data.js, the night side worked out from where the sun is, a pin for here and each
    * city.
@@ -520,6 +520,7 @@ LiteOS.ready((OS) => {
   const mapH = W ? (W.top - W.bottom) * W.k : 1420;
   const project = (lat, lon) => [((lon + 180) / 360) * mapW, W ? ((W.top - lat) / (W.top - W.bottom)) * mapH : 0];
   const coordsOf = (zone) => (W && W.zones[zone]) || null;
+
   /**
    * Where the sun is overhead at a moment: [latitude (its declination), longitude], to a fraction of a degree. d is
    * the days from J2000.
@@ -537,6 +538,7 @@ LiteOS.ready((OS) => {
     const lon = (((ra - gmst + 180) % 360) + 360) % 360 - 180;
     return [dec / rad, lon];
   }
+
   /**
    * The night side as an SVG path: from the line where the sun sets to the pole in darkness. In northern summer the
    * night is towards the south pole.
@@ -553,6 +555,7 @@ LiteOS.ready((OS) => {
     const edge = dec > 0 ? mapH + 200 : -200;
     return 'M' + pts.map((p) => p[0].toFixed(0) + ' ' + p[1].toFixed(0)).join('L') + 'L' + (mapW + 100) + ' ' + edge + 'L-100 ' + edge + 'Z';
   }
+
   /** The sun's height above the horizon at a place (degrees): below zero is night. */
   function sunHeight(lat, lon, t) {
     const [dec, sunLon] = subsolar(t);
@@ -592,6 +595,7 @@ LiteOS.ready((OS) => {
     lastNight = Date.now();
   }
   let lastNight = 0;
+
   /**
    * Each city shows a sun by day, a moon by night: from where the sun is, or by the clock where the zone's place isn't
    * known. The night side moves a quarter of a degree a minute.
@@ -623,11 +627,11 @@ LiteOS.ready((OS) => {
     }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The ticking
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The ticking
+   *
+   * Updates the open view a few times a second and says when timers finish.
+   */
   const toldDone = new Set();
   function update() {
     data.timers.forEach((t) => {
@@ -661,11 +665,11 @@ LiteOS.ready((OS) => {
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) raf = requestAnimationFrame(loop); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Actions
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Actions
+   *
+   * Buttons for timers, alarms, the stopwatch and cities; stopwatch keys.
+   */
   main.addEventListener('ck-act', (e) => act(e.detail, null));
   main.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
@@ -719,12 +723,11 @@ LiteOS.ready((OS) => {
     else if (e.key === 'r' || e.key === 'R') { if (!sw().running && swNow()) { Object.assign(sw(), { elapsed: 0, laps: [] }); save('stopwatch'); renderStopwatch(); update(); } }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dialogs
-  |--------------------------------------------------------------------------
-  */
-  /** An app dialog (docs/ui-dialogs.md): build(box) fills it; resolves with what done() is given, null on Cancel/Escape. */
+  /**
+   * Dialogs
+   *
+   * An app dialog: wire(box, done) fills it; resolves with what done() is given, null on Cancel or Escape.
+   */
   function dialog(cls, html, wire) {
     return new Promise((resolve) => {
       const box = document.createElement('dialog');
@@ -901,20 +904,18 @@ LiteOS.ready((OS) => {
     update();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Combo box
-  |--------------------------------------------------------------------------
-  |
-  | As Settings and Calculator.
-  |
-  */
+  /**
+   * Combo box
+   *
+   * As Settings and Calculator.
+   */
   function comboHtml(id, opts, value, aria) {
     const cur = opts.find((o) => String(o[0]) === String(value)) || opts[0];
     return '<button type="button" class="combo" id="' + id + '" data-value="' + esc(cur[0]) + '" aria-haspopup="listbox" aria-expanded="false" aria-label="' + esc(aria) + '">' +
       '<span>' + esc(cur[1]) + '</span>' + OS.icon('down', 14) + '</button>';
   }
   let flyout = null;
+
   /** The flyout goes inside the dialog, so it stays above it and clickable. */
   function openCombo(btn, opts, onPick) {
     closeCombo();
@@ -958,11 +959,11 @@ LiteOS.ready((OS) => {
   }
   document.addEventListener('mousedown', (e) => { if (flyout && !flyout.el.contains(e.target) && e.target.closest('.combo') !== flyout.btn) closeCombo(); }, true);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Start
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Start
+   *
+   * Sets the title, keeps the view, loads the data and starts the ticking.
+   */
   OS.win.setTitle('Clock');
   OS.win.keepState(() => ({ view, mini }));
   OS.win.onArgs((a) => {

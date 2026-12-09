@@ -2,10 +2,14 @@
 
 namespace App\Support;
 
-// What the shell and the apps need to know about this LiteOS, printed into every page as window.LOS_CONFIG
-// (resources/views/partials/config.blade.php) and read by public/assets/js/apps.js: where LiteOS lives, the CSRF
-// token, the apps (from their manifests), file-type groups, wallpapers and accent colours. It replaces the lists the
-// MVP hard-coded in apps.js, so the server and the browser can't disagree.
+/**
+ * ClientConfig
+ *
+ * What the shell and the apps need to know about this LiteOS, printed into every page as window.LOS_CONFIG
+ * (resources/views/partials/config.blade.php) and read by public/assets/js/apps.js: where LiteOS lives, the CSRF
+ * token, the apps (from their manifests), file-type groups, wallpapers and accent colours. These lists come from the
+ * server rather than being hard-coded in apps.js, so the server and the browser can't disagree.
+ */
 class ClientConfig
 {
     /**
@@ -17,18 +21,24 @@ class ClientConfig
             'base' => rtrim(url('/'), '/').'/',
             'version' => (string) config('liteos.version'),
             'csrf' => csrf_token(),
-            // just finished first-run setup: the desktop greets the new administrator (flashed by SetupController)
+
+            /** Just finished first-run setup: the desktop greets the new administrator (flashed by SetupController). */
             'welcome' => (bool) session('welcome', false),
             'apps' => app(AppRegistry::class)->forClient(auth()->user()),
             // the Guest account keeps its files and settings in this browser (public/guest-sw.js), up to this many bytes
             'guest' => (bool) auth()->user()?->isGuest(),
-            // the signed-in account and what it may do, for the scripts that run before anything is asked of the server:
-            // apps.js keeps each account's browser storage apart, usb.js hides USB drives from accounts without them
+
+            /**
+             * The signed-in account and what it may do, for the scripts that run before anything is asked of the
+             * server: apps.js keeps each account's browser storage apart, usb.js hides USB drives from accounts without
+             * them.
+             */
             'account' => auth()->user()?->username,
             'can' => auth()->user() ? Capabilities::for(auth()->user()) : null,
             'guestQuota' => (int) config('liteos.guest_quota_mb') * 1024 * 1024,
             'kinds' => config('liteos.kinds'),
-            // what Archives may extract (Settings › System › Archives), checked in the browser before and while unpacking
+
+            /** What Archives may extract (Settings › System › Archives), checked in the browser while unpacking. */
             'archiveLimits' => auth()->user() ? (function () {
                 $s = SystemSettings::all();
 
@@ -42,7 +52,6 @@ class ClientConfig
                     : $w['css'],
             ], config('liteos.wallpapers')),
             'accents' => array_map(null, array_keys(config('liteos.accents')), array_values(config('liteos.accents'))),
-            // every system icon, by role, from the icon set (App\Support\SystemIcons); the shell reads it through LOS_sysIcon
             'systemIcons' => app(SystemIcons::class)->forClient(),
         ];
     }

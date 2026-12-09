@@ -1,13 +1,10 @@
-/*
-|--------------------------------------------------------------------------
-| LiteOS registry: shared by the shell and the apps
-|--------------------------------------------------------------------------
-|
-| Everything here comes from window.LOS_CONFIG, which the server prints into every page before this script
-| (resources/views/partials/config.blade.php, App\Support\ClientConfig): the apps (from their manifest.json files),
-| file-type groups, wallpapers and accent colours. The globals below are the ones the shell and apps have always used.
-|
-*/
+/**
+ * LiteOS registry
+ *
+ * Shared by the shell and the apps. Everything here comes from window.LOS_CONFIG, which the server prints into every
+ * page before this script (resources/views/partials/config.blade.php, App\Support\ClientConfig): the apps (from their
+ * manifest.json files), file-type groups, wallpapers and accent colours.
+ */
 (function () {
   const CFG = window.LOS_CONFIG;
   if (!CFG) throw new Error('LiteOS: LOS_CONFIG is missing; load this page through LiteOS.');
@@ -99,6 +96,7 @@
    * os/guestfs/..., which the guest drive's service worker answers (public/guest-sw.js), never the server.
    */
   const GUEST_AREAS = { fs: true, trash: true, settings: true };
+
   /**
    * URL of an API action: 'auth.login' → /auth/login, everything else 'a.b' → /os/a/b.
    * Reads are GET (parameters in the query string), changes are POST.
@@ -116,7 +114,6 @@
     return window.LOS_APPS.find((a) => a.exts.includes(ext)) || null;
   };
 
-  /** Whether a file gets an "Edit" item (opening it in Photos): a picture Photos opens, when it's installed. */
   window.LOS_editsPicture = function (name) {
     const pe = window.LOS_app('photos');
     const n = String(name);
@@ -139,11 +136,10 @@
     return textual.includes(ext) && !(def && def.id === 'code');
   };
 
-  /** The drive's own top-level folders have their own pictures, as in Explorer. */
   const SPECIAL_DIRS = { '/Desktop': 'place.desktop', '/Documents': 'place.documents', '/Downloads': 'place.downloads', '/Pictures': 'place.pictures', '/Music': 'place.music', '/Videos': 'place.videos' };
-  /** A file entry's icon from the system icon set: a folder, or the file type by extension. */
+
   window.LOS_fileRole = (entry) => (entry.type === 'dir' ? (SPECIAL_DIRS[entry.path] || 'place.folder') : window.LOS_fileIcon(entry.name));
-  /** A file entry's icon as an <img class="tile filetile">, size × size. */
+
   window.LOS_fileTile = function (entry, size, cls) {
     return '<img class="tile filetile ' + (cls || '') + '" src="' + window.LOS_sysIcon(window.LOS_fileRole(entry)) + '" width="' + size + '" height="' + size + '" alt="" draggable="false">';
   };

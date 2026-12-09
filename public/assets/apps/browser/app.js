@@ -54,11 +54,11 @@ LiteOS.ready((OS) => {
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Constants
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Constants
+   *
+   * Internal page addresses, search engines, the data file, badge colours.
+   */
   const NEWTAB = 'liteos://newtab';
   const PAGES = { [NEWTAB]: 'New tab', 'liteos://history': 'History', 'liteos://bookmarks': 'Bookmarks', 'liteos://downloads': 'Downloads', 'liteos://settings': 'Browser settings' };
   const ENGINES = {
@@ -77,14 +77,11 @@ LiteOS.ready((OS) => {
    */
   const PRIVATE = OS.args.private === '1';
 
-  /*
-  |--------------------------------------------------------------------------
-  | Data
-  |--------------------------------------------------------------------------
-  |
-  | History, shortcuts, bookmarks, the last session's tabs, downloads and settings.
-  |
-  */
+  /**
+   * Data
+   *
+   * History, shortcuts, bookmarks, the last session's tabs, downloads and settings.
+   */
   let data = { v: 1, history: [], shortcuts: [], hidden: [], bookmarks: [], session: [], downloads: [], zoom: {}, settings: { engine: 'google', startup: 'newtab', homepage: '', saveHistory: true, bookmarksBar: true } };
   let dataLoaded = false;
 
@@ -117,16 +114,17 @@ LiteOS.ready((OS) => {
     } catch (e) { console.warn('Browser data not saved:', e.message); }
   }, 700);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Addresses
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Addresses
+   *
+   * Address bar text to a URL or a search, and favicons or letter badges.
+   */
   const isInternal = (u) => Object.prototype.hasOwnProperty.call(PAGES, u);
   const engine = () => ENGINES[data.settings.engine] || ENGINES.google;
   function safeUrl(u) {
     try { const x = new URL(u); return x.protocol === 'http:' || x.protocol === 'https:' ? x.href : null; } catch (e) { return null; }
   }
+
   /** Address-bar text → URL, internal page or search. */
   function toUrl(text) {
     const s = String(text || '').trim();
@@ -146,11 +144,12 @@ LiteOS.ready((OS) => {
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
   const favUrl = (u) => 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(hostOf(u));
   const colorFor = (s) => LETTER_COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % LETTER_COLORS.length];
-  /** A favicon <img> that falls back to a coloured letter. */
+
   function favicon(u, cls) {
     const h = hostOf(u);
     return '<img class="' + (cls || 'br-fav') + '" src="' + esc(favUrl(u)) + '" alt="" referrerpolicy="no-referrer" data-letter="' + esc((h[0] || '?').toUpperCase()) + '" data-color="' + colorFor(h) + '">';
   }
+
   /** Broken favicons become letter badges. */
   document.addEventListener('error', (e) => {
     const img = e.target;
@@ -162,11 +161,11 @@ LiteOS.ready((OS) => {
     img.replaceWith(span);
   }, true);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Chrome
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Chrome
+   *
+   * Toolbar icons, the private badge, and room for the window's buttons.
+   */
   const tabsEl = $('#tabs');
   const content = $('#content');
   const addr = $('#addr');
@@ -196,11 +195,11 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion(tabsEl, (t) => t === tabsEl);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Tabs
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Tabs
+   *
+   * Opening, closing and switching tabs, the tab strip, toolbar and loading.
+   */
   let tabs = [];
   let active = null;
   let seq = 0;
@@ -320,11 +319,6 @@ LiteOS.ready((OS) => {
     if (blank) blank.remove();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Navigation
-  |--------------------------------------------------------------------------
-  */
   /**
    * Opens url in the tab. LiteOS's own address would put LiteOS inside itself, so it gets a card instead. A web page
    * keeps whatever is showing (the previous page) until the new page has loaded, then swaps.
@@ -408,20 +402,17 @@ LiteOS.ready((OS) => {
     if (t === active) updateChrome();
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Sites that refuse frames, files and JSON
-  |--------------------------------------------------------------------------
-  |
-  | With the LiteOS Frame Helper extension such sites load normally. Without it, the server is asked whether the site
-  | refuses frames, and a card shows instead of a blank page.
-  | 
-  | The same check says whether the address is a file rather than a page (a video, a PDF, a download link). Frames
-  | can't start downloads (no allow-downloads), so files never go to the computer's own Downloads: a file sent as a
-  | download is saved to the drive's Downloads folder, and other files get a page with a preview and Save buttons. A
-  | JSON document comes with its text, for the JSON viewer.
-  |
-  */
+  /**
+   * Sites that refuse frames, files and JSON
+   *
+   * With the LiteOS Frame Helper extension such sites load normally. Without it, the server is asked whether the site
+   * refuses frames, and a card shows instead of a blank page.
+   *
+   * The same check says whether the address is a file rather than a page (a video, a PDF, a download link). Frames
+   * can't start downloads (no allow-downloads), so files never go to the computer's own Downloads: a file sent as a
+   * download is saved to the drive's Downloads folder, and other files get a page with a preview and Save buttons. A
+   * JSON document comes with its text, for the JSON viewer.
+   */
   const hasFrameHelper = () => document.documentElement.hasAttribute('data-liteos-frame-helper');
   const frameChecks = new Map();
   function checkFrame(t, url, f) {
@@ -515,7 +506,7 @@ LiteOS.ready((OS) => {
     return out.join('');
   }
 
-  /** Shows the document in the tab, in place of the page. */
+  /** Shows the document in the tab, in place of the page (a local server's view stays underneath for the next page). */
   function showJson(t, url, text) {
     $$('.br-frame, .br-blank, .br-blocked, .br-file, .br-json', t.pane).forEach((x) => x.remove());
     t.frame = null;
@@ -640,7 +631,6 @@ LiteOS.ready((OS) => {
     saveData();
   }
 
-  /** The page's title for its latest visit, as the page reports it. */
   function noteTitle(url, title) {
     if (PRIVATE || !title) return;
     const h = data.history.slice(0, 50).find((x) => x.url === url);
@@ -659,17 +649,14 @@ LiteOS.ready((OS) => {
     saveData();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Zoom
-  |--------------------------------------------------------------------------
-  |
-  | Each site keeps its own zoom, as in other browsers: the tab's content is drawn larger or smaller and the page lays
-  | itself out for the space that leaves, and the level is kept in the Browser's data for that site (LiteOS's own pages
-  | each keep theirs). Ctrl+plus, Ctrl+minus and Ctrl+0 change it while the Browser has the keyboard, and Ctrl+wheel
-  | over LiteOS's own pages; inside another site's page those keys and the wheel belong to that page.
-  |
-  */
+  /**
+   * Zoom
+   *
+   * Each site keeps its own zoom, as in other browsers: the tab's content is drawn larger or smaller and the page lays
+   * itself out for the space that leaves, and the level is kept in the Browser's data for that site (LiteOS's own pages
+   * each keep theirs). Ctrl+plus, Ctrl+minus and Ctrl+0 change it while the Browser has the keyboard, and Ctrl+wheel
+   * over LiteOS's own pages; inside another site's page those keys and the wheel belong to that page.
+   */
   const ZOOM_LEVELS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
   function zoomKey(url) {
     if (isInternal(url)) return url;
@@ -679,6 +666,7 @@ LiteOS.ready((OS) => {
     const z = data.zoom && typeof data.zoom === 'object' ? +data.zoom[zoomKey(url)] : 100;
     return ZOOM_LEVELS.includes(z) ? z : 100;
   }
+
   /** Draws the tab at its site's zoom: a pane as much larger or smaller as the zoom, scaled back to the tab's size. */
   function applyZoom(t) {
     const z = zoomOf(t.url) / 100;
@@ -706,7 +694,7 @@ LiteOS.ready((OS) => {
     const next = dir > 0 ? ZOOM_LEVELS.find((z) => z > now) : [...ZOOM_LEVELS].reverse().find((z) => z < now);
     if (next) setZoom(next);
   }
-  /** The menu's Zoom row: smaller, the level, larger, and full screen. */
+
   function zoomRow() {
     const pct = () => (active ? zoomOf(active.url) : 100);
     return { label: 'Zoom', svg: mi('zoom'), controls: [
@@ -717,6 +705,7 @@ LiteOS.ready((OS) => {
       { svg: mi('fullscreen'), title: 'Full screen', close: true, action: toggleFullScreen },
     ] };
   }
+
   /** Full screen shows only the tab's page; Esc leaves it. */
   function toggleFullScreen() {
     if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
@@ -732,6 +721,7 @@ LiteOS.ready((OS) => {
     zoomStep(e.deltaY < 0 ? 1 : -1);
     openBubble(true);
   }, { passive: false });
+
   /**
    * The address bar's zoom bubble, as other browsers have: the level, smaller, larger and Reset. The badge opens it;
    * zooming with the keys or the wheel shows it for a moment (brief), and it stays while the pointer is over it.
@@ -791,12 +781,11 @@ LiteOS.ready((OS) => {
   }
   $('#zoomBadge').addEventListener('click', () => { if (bubble && !bubble.brief) closeBubble(); else openBubble(false); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Shortcuts and top sites
-  |--------------------------------------------------------------------------
-  */
-  /** The new tab page's tiles: the user's shortcuts, then the most visited sites (search result pages left out). */
+  /**
+   * Shortcuts and top sites
+   *
+   * The new tab page's tiles: the user's shortcuts, then the most visited sites (search result pages left out).
+   */
   function tiles() {
     const out = [];
     const seen = new Set();
@@ -841,17 +830,14 @@ LiteOS.ready((OS) => {
     refreshPages();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Bookmarks
-  |--------------------------------------------------------------------------
-  |
-  | Pages kept for later, as many as you like, beside the new tab page's eight shortcuts. The star in the address bar
-  | (Ctrl+D) bookmarks the tab's page and opens a bubble to rename it or put it in a folder. Bookmarks show on the
-  | bookmarks bar under the toolbar (Ctrl+B shows or hides it), with folders one level deep; the Bookmarks page
-  | (Ctrl+Shift+O) lists, searches, edits and removes them.
-  |
-  */
+  /**
+   * Bookmarks
+   *
+   * Pages kept for later, as many as you like, beside the new tab page's eight shortcuts. The star in the address bar
+   * (Ctrl+D) bookmarks the tab's page and opens a bubble to rename it or put it in a folder. Bookmarks show on the
+   * bookmarks bar under the toolbar (Ctrl+B shows or hides it), with folders one level deep; the Bookmarks page
+   * (Ctrl+Shift+O) lists, searches, edits and removes them.
+   */
   let bmSeq = 0;
   const bmId = () => 'b' + Date.now().toString(36) + (++bmSeq);
   const folders = () => data.bookmarks.filter((b) => Array.isArray(b.items));
@@ -874,6 +860,7 @@ LiteOS.ready((OS) => {
     data.bookmarks = data.bookmarks.filter((b) => b.id !== id);
     folders().forEach((f) => { f.items = f.items.filter((x) => x.id !== id); });
   }
+
   /** Moves a bookmark to the end of a folder, or of the bar itself (null). */
   function moveBookmark(b, folder) {
     removeBookmark(b.id);
@@ -944,7 +931,6 @@ LiteOS.ready((OS) => {
     else if (active) navigate(active, url, true);
   }
 
-  /** Right-click items for a bookmark or a folder. */
   function bookmarkItems(b) {
     if (Array.isArray(b.items)) {
       return [
@@ -967,6 +953,7 @@ LiteOS.ready((OS) => {
       { label: 'Delete', svg: mi('x'), danger: true, action: () => deleteBookmark(b) },
     ];
   }
+
   /** Where a bookmark can go: the bar itself, each folder, or a new folder. */
   function moveItems(b, current) {
     return [
@@ -976,7 +963,6 @@ LiteOS.ready((OS) => {
       { label: 'New folder…', action: async () => { const f = await addFolder(); if (f) { moveBookmark(b, f); bookmarksChanged(); } } },
     ];
   }
-  /** A folder's bookmarks as menu rows. */
   function folderMenu(f) {
     if (!f.items.length) return [{ note: 'This folder is empty' }];
     return [
@@ -985,6 +971,7 @@ LiteOS.ready((OS) => {
       { label: 'Open all (' + f.items.length + ')', svg: mi('plus'), action: () => f.items.forEach((x) => makeTab(x.url, true)) },
     ];
   }
+
   /** Bookmarks as menu rows (the Bookmarks menu, the bar's » button); folders open as submenus. */
   function bookmarkRows(list) {
     return list.map((b) => (Array.isArray(b.items)
@@ -1126,11 +1113,11 @@ LiteOS.ready((OS) => {
   }
   $('#star').addEventListener('click', () => { if (bmBubble) closeBmBubble(); else bookmarkTab(active); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Internal pages
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Internal pages
+   *
+   * The new tab, History, Bookmarks and Downloads pages, drawn in the tab.
+   */
   function refreshPages() { tabs.forEach((t) => { if (isInternal(t.url)) renderPage(t); }); renderBar(); updateChrome(); }
 
   function renderPage(t) {
@@ -1334,7 +1321,11 @@ LiteOS.ready((OS) => {
       '</div></div></div>';
     const main = $('.st-main', t.pane);
     main.scrollTop = top;
-    /** The section at the top is marked; at the very end, the last one. A click on a section holds its mark while the page scrolls there. */
+
+    /**
+     * The section at the top is marked; at the very end, the last one. A click on a section holds its mark while the
+     * page scrolls there.
+     */
     main.addEventListener('scroll', () => {
       if (t.navHold > Date.now()) return;
       const secs = $$('.st-sec', main);
@@ -1349,11 +1340,6 @@ LiteOS.ready((OS) => {
     }, { passive: true });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Downloads
-  |--------------------------------------------------------------------------
-  */
   /**
    * Saves a web file into the drive: to /Downloads, or where the user picks with opts.saveAs. The user's own browser
    * downloads it (through the Frame Helper, else directly when the site allows it), never the LiteOS server, and
@@ -1405,8 +1391,10 @@ LiteOS.ready((OS) => {
     refreshPages();
   }
 
-  /** Opens a saved file in LiteOS. A file no LiteOS app opens would otherwise go to the computer's browser as a
-   * download: show it in its folder instead. */
+  /**
+   * Opens a saved file in LiteOS. A file no LiteOS app opens would otherwise go to the computer's browser as a
+   * download: show it in its folder instead.
+   */
   function openSaved(path) {
     if (window.LOS_appForFile && !window.LOS_appForFile(path)) OS.open('files', { path: U.dirname(path), select: path });
     else OS.openFile(path);
@@ -1414,6 +1402,7 @@ LiteOS.ready((OS) => {
 
   const hasDownloadHelper = () => document.documentElement.hasAttribute('data-liteos-downloads');
   const NEED_HELPER = 'This site only lets your browser download its files through the LiteOS Frame Helper. Install the helper to save it to your drive.';
+
   /** download id → cancel() */
   const cancels = new Map();
 
@@ -1559,6 +1548,7 @@ LiteOS.ready((OS) => {
   const TYPE_EXT = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
     'image/svg+xml': 'svg', 'text/plain': 'txt', 'application/zip': 'zip', 'application/json': 'json', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4',
     'video/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'text/csv': 'csv' };
+
   /** The name to save under, like the server's (WebFetcher::filename): the site's suggestion, else the address. */
   function fileName(url, disposition, type) {
     let name = '';
@@ -1571,16 +1561,13 @@ LiteOS.ready((OS) => {
     return name.slice(0, 150);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Volume
-  |--------------------------------------------------------------------------
-  |
-  | The LiteOS volume (top bar / Quick settings) for the sites in our tabs. LiteOS can't reach media in other sites'
-  | pages; the Frame Helper (volume.js) applies the level we send to every <audio>/<video> in them. Without the
-  | helper, sites play at their own volume.
-  |
-  */
+  /**
+   * Volume
+   *
+   * The LiteOS volume (top bar / Quick settings) for the sites in our tabs. LiteOS can't reach media in other sites'
+   * pages; the Frame Helper (volume.js) applies the level we send to every <audio>/<video> in them. Without the helper,
+   * sites play at their own volume.
+   */
   const masterLevel = () => { const s = OS.settings || {}; return s.muted ? 0 : (s.volume == null ? 80 : +s.volume) / 100; };
   function sendVolume(frame) {
     try { frame.contentWindow.postMessage({ type: 'liteos-volume', level: masterLevel() }, '*'); } catch (e) { /* not loaded */ }
@@ -1638,17 +1625,14 @@ LiteOS.ready((OS) => {
     if (t && t === active) saveCurrent(t, true);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Find in page
-  |--------------------------------------------------------------------------
-  |
-  | Ctrl+F opens the find bar at the top right of the page. Matches are marked as you type (the CSS Custom Highlight
-  | API, so pages aren't changed), Enter and Shift+Enter move between them, Esc closes it. LiteOS's own pages (the new
-  | tab page, History, a JSON document) are searched here; a website searches itself through the Frame Helper, which
-  | answers with the count. Without the helper, the page can't be reached.
-  |
-  */
+  /**
+   * Find in page
+   *
+   * Ctrl+F opens the find bar at the top right of the page. Matches are marked as you type (the CSS Custom Highlight
+   * API, so pages aren't changed), Enter and Shift+Enter move between them, Esc closes it. LiteOS's own pages (the new
+   * tab page, History, a JSON document) are searched here; a website searches itself through the Frame Helper, which
+   * answers with the count. Without the helper, and for this device's local servers, the page can't be reached.
+   */
   const findBar = $('#findBar');
   const findInput = $('#findInput');
   const findCount = $('#findCount');
@@ -1661,6 +1645,7 @@ LiteOS.ready((OS) => {
   let localFound = { query: '', index: -1 };
 
   function frameOrigin(t) { try { return new URL(t.url).origin; } catch (e) { return null; } }
+
   /** Where the tab's page can be searched: here, in its frame (Frame Helper) or nowhere. */
   function findWhere(t) {
     if (t.frame) return hasFrameHelper() && frameOrigin(t) ? 'frame' : 'none';
@@ -1692,6 +1677,7 @@ LiteOS.ready((OS) => {
     findCount.textContent = q ? (count ? (index + 1) + '/' + count : '0/0') : '';
     findCount.classList.toggle('miss', !!q && !count);
   }
+
   /** Searches the active tab: step 0 starts from the first match, 1 and -1 move to the next or previous one. */
   function runFind(step) {
     const t = active;
@@ -1717,6 +1703,7 @@ LiteOS.ready((OS) => {
     if (canHighlight) { CSS.highlights.delete('liteos-find'); CSS.highlights.delete('liteos-find-current'); }
     localFound = { query: '', index: -1 };
   }
+
   /** The same search the Frame Helper runs in websites, over one of our own panes. */
   function localFind(root, query, step) {
     const needle = query.toLowerCase();
@@ -1786,17 +1773,14 @@ LiteOS.ready((OS) => {
     window.print();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Tabs from the last session, closed tabs
-  |--------------------------------------------------------------------------
-  |
-  | Each normal window keeps the addresses of its open tabs in the Browser's data as they change (the window changed
-  | last wins), so a later window can open them again: at start-up when Browser settings say "Continue where you left
-  | off", or from the menu (History, Restore tabs from last session). A window with only new tab pages keeps what was
-  | there. Tabs closed in this window can be reopened one at a time (Ctrl+Shift+T). Private windows keep neither.
-  |
-  */
+  /**
+   * Tabs from the last session, closed tabs
+   *
+   * Each normal window keeps the addresses of its open tabs in the Browser's data as they change (the window changed
+   * last wins), so a later window can open them again: at start-up when Browser settings say "Continue where you left
+   * off", or from the menu (History, Restore tabs from last session). A window with only new tab pages keeps what was
+   * there. Tabs closed in this window can be reopened one at a time (Ctrl+Shift+T). Private windows keep neither.
+   */
   let lastSession = [];
   let restoredLast = false;
   let sessionKey = '';
@@ -1834,11 +1818,11 @@ LiteOS.ready((OS) => {
     updateChrome();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Menu
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Menu
+   *
+   * The Browser menu, its History and Bookmarks lists, and shortcut toggling.
+   */
   function openMenu(btn) {
     const t = active;
     const r = btn.getBoundingClientRect();
@@ -1887,7 +1871,6 @@ LiteOS.ready((OS) => {
     ];
   }
 
-  /** Saves what the tab shows (the page or the file) into the drive. */
   function saveCurrent(t, saveAs) {
     if (!t || isInternal(t.url)) return;
     download(t.url, null, { saveAs, name: t.file ? t.file.name : '', tab: t });
@@ -1912,11 +1895,11 @@ LiteOS.ready((OS) => {
     }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Events
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Events
+   *
+   * Toolbar buttons, the address bar, tab clicks, dragging tabs and forms.
+   */
   $('#addrForm').addEventListener('submit', (e) => { e.preventDefault(); go(addr.value); });
   addr.addEventListener('focus', () => addr.select());
   $('#back').addEventListener('click', back);
@@ -1933,7 +1916,7 @@ LiteOS.ready((OS) => {
     const tab = e.target.closest('[data-tab]');
     if (tab) { const t = tabs.find((y) => y.id === +tab.dataset.tab); if (t) activate(t); }
   });
-  /** Drag a tab left or right to reorder it. */
+
   let draggingTab = null;
   tabsEl.addEventListener('dragstart', (e) => {
     const el = e.target.closest('[data-tab]');
@@ -1976,15 +1959,12 @@ LiteOS.ready((OS) => {
     if (f.dataset.form === 'download') { const u = f.url.value.trim(); if (u) { f.url.value = ''; download(u); } }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Right-click menus
-  |--------------------------------------------------------------------------
-  |
-  | A web page's own right-click menu belongs to the page (it is another site, out of reach); everything around it,
-  | the tabs and LiteOS's own pages (new tab, history, downloads, a page that can't be shown) get these.
-  |
-  */
+  /**
+   * Right-click menus
+   *
+   * A web page's own right-click menu belongs to the page (it is another site, out of reach); everything around it, the
+   * tabs and LiteOS's own pages (new tab, history, downloads, a page that can't be shown) get these.
+   */
   const copyLink = (url) => { if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => OS.notify('The link is on your clipboard.', { type: 'success', title: 'Link copied' }), () => {}); };
   const isShortcut = (url) => data.shortcuts.some((s) => s.url === url);
   const copyText = (text) => { if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => OS.notify('The text is on your clipboard.', { type: 'success', title: 'Copied' }), () => {}); };
@@ -2261,11 +2241,11 @@ LiteOS.ready((OS) => {
     else if (ctrl && e.key === 'Tab' && tabs.length > 1) { e.preventDefault(); const i = tabs.indexOf(active); activate(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]); }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Start
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Start
+   *
+   * The window's File, History and Bookmarks menus.
+   */
   OS.win.setMenus && OS.win.setMenus([
     { label: 'File', items: [
       { label: 'New tab', svg: mi('plus'), key: 'Ctrl+T', action: () => makeTab(NEWTAB) },

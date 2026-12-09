@@ -1,31 +1,28 @@
-/*
-|--------------------------------------------------------------------------
-| Sound Recorder
-|--------------------------------------------------------------------------
-|
-| Records from a microphone with the browser's MediaRecorder, as Windows' Sound Recorder does: a big record button,
-| the time and a live waveform while recording, then a list of recordings to play back. Recordings are Opus in WebM,
-| kept in /Music/Recordings (or the folder chosen in Settings) and named by number ("Recording 4") or by date and
-| time, renamed in place. Settings (the gear beside New recording) also set the quality and the browser's noise
-| suppression and echo cancellation; they are kept per user with the rest of the state.
-|
-| Markers are added while recording or playing (M), named, and jumped to from the list under the player. Trim keeps a
-| part of a recording or cuts one out, saved as a new recording or over it (the original to the Trash), without
-| decoding or encoding it again (LOS_trimAudio, assets/js/media/trim.js). The waveform zooms in (Ctrl and the wheel,
-| or + and -), from waveforms kept at up to PEAKS_MAX bars.
-|
-| Settings also choose the format: WebM (Opus) is recorded and saved in the browser; MP3, M4A and WAV are recorded as
-| WebM and made on the LiteOS server when recording stops (OS.media, App\Services\MediaJobs), which also trims those
-| kinds. The microphone is chosen in Settings or under the record button, where its level shows before recording
-| (only once the browser has been allowed to use it, so opening the app never asks).
-|
-| While recording, each second of sound is also kept in this browser (IndexedDB), so a recording cut short (the
-| window or the tab closed, the computer turned off) is saved the next time Sound Recorder opens. A finished one gets
-| its length written in (LOS_webmDuration, assets/js/media/webm.js) so it can be seeked, and its waveform (the
-| loudness measured while recording) is kept with its length in /.apps/recorder/state.json, so a long recording is
-| never decoded on the client to be drawn.
-|
-*/
+/**
+ * Sound Recorder
+ *
+ * Records from a microphone with the browser's MediaRecorder, as Windows' Sound Recorder does: a big record button,
+ * the time and a live waveform while recording, then a list of recordings to play back. Recordings are Opus in WebM,
+ * kept in /Music/Recordings (or the folder chosen in Settings) and named by number ("Recording 4") or by date and
+ * time, renamed in place. Settings (the gear beside New recording) also set the quality and the browser's noise
+ * suppression and echo cancellation; they are kept per user with the rest of the state.
+ *
+ * Markers are added while recording or playing (M), named, and jumped to from the list under the player. Trim keeps
+ * a part of a recording or cuts one out, saved as a new recording or over it (the original to the Trash), without
+ * decoding or encoding it again (LOS_trimAudio, assets/js/media/trim.js). The waveform zooms in (Ctrl and the wheel,
+ * or + and -), from waveforms kept at up to PEAKS_MAX bars.
+ *
+ * Settings also choose the format: WebM (Opus) is recorded and saved in the browser; MP3, M4A and WAV are recorded as
+ * WebM and made on the LiteOS server when recording stops (OS.media, App\Services\MediaJobs), which also trims those
+ * kinds. The microphone is chosen in Settings or under the record button, where its level shows before recording
+ * (only once the browser has been allowed to use it, so opening the app never asks).
+ *
+ * While recording, each second of sound is also backed up (see backup, below), so a recording cut short (the window
+ * or the tab closed, the computer turned off) is saved the next time Sound Recorder opens. A finished one gets its
+ * length written in (LOS_webmDuration, assets/js/media/webm.js) so it can be seeked, and its waveform (the loudness
+ * measured while recording) is kept with its length in /.apps/recorder/state.json, so a long recording is never
+ * decoded on the client to be drawn.
+ */
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -36,31 +33,35 @@ LiteOS.ready((OS) => {
   const STATE_DIR = '/.apps/recorder';
   const STATE_FILE = STATE_DIR + '/state.json';
   const AUDIO = ['webm', 'ogg', 'oga', 'opus', 'mp3', 'm4a', 'wav', 'aac', 'flac'];
+
   /** The waveform kept for each recording: 20 bars a second, at least PEAKS_MIN and at most PEAKS_MAX. */
   const PEAKS_MIN = 600;
   const PEAKS_MAX = 4000;
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  /** Quality: the bit rate MediaRecorder is asked for (WebM); a recording made into another format is recorded at High. */
+
+  /**
+   * The bit rate MediaRecorder is asked for (WebM); a recording made into another format is recorded at High.
+   */
   const QUALITY = { low: 32000, medium: 64000, high: 128000 };
-  /** Formats: WebM in the browser; the others on the server. */
   const FORMATS = [['webm', 'WebM (Opus)'], ['mp3', 'MP3'], ['m4a', 'M4A (AAC)'], ['wav', 'WAV']];
+
   /** Quality in each format's own terms (the server's App\Services\MediaJobs::QUALITY). */
   const QUALITY_LABELS = {
     webm: ['32 kb/s', '64 kb/s', '128 kb/s'], mp3: ['64 kb/s', '128 kb/s', '192 kb/s'], m4a: ['64 kb/s', '96 kb/s', '160 kb/s'], wav: ['16 kHz', '44.1 kHz', '48 kHz'],
   };
   const qualityOpts = (f) => ['low', 'medium', 'high'].map((q, i) => [q, q[0].toUpperCase() + q.slice(1) + ' (' + (QUALITY_LABELS[f] || QUALITY_LABELS.webm)[i] + ')']);
+
   /** The kinds the server can trim (WebM and WAV are trimmed in the browser). */
   const SERVER_TRIM = ['mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac'];
   const DEFAULTS = { quality: 'medium', dir: '', naming: 'number', noise: true, echo: true, format: 'webm', mic: '' };
-  /** The server's media tools: { available, formats } once asked. */
   let server = { available: false, formats: [] };
   if (OS.inShell) document.documentElement.classList.add('in-shell');
 
-  /*
-  |--------------------------------------------------------------------------
-  | Glyphs (in-app icons, LiteOS's line style)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Glyphs (in-app icons, LiteOS's line style)
+   *
+   * The recorder's own icon paths, and the narrow window's page and list panes.
+   */
   const P = window.LOS_ICON_PATHS || {};
   Object.assign(P, {
     'sr-mic': 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3',
@@ -94,11 +95,11 @@ LiteOS.ready((OS) => {
     if (toList) { const row = $('#list .sr-row.on') || $('#list .sr-row'); if (row) row.focus({ preventScroll: true }); }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Title bar (chrome: custom), as Clock's
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Title bar (chrome: custom), as Clock's
+   *
+   * The app icon in the title bar, room for the window buttons, drag regions.
+   */
   (function titleBar() {
     const img = OS.sysIcon ? OS.sysIcon('app.recorder') : null;
     const mark = img ? '<img src="' + esc(img) + '" alt="" draggable="false" width="16" height="16">' : ico('sr-mic', 16);
@@ -111,13 +112,12 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion($('#tbNarrow'), (t) => !t.closest('button'));
   })();
 
-  /*
-  |--------------------------------------------------------------------------
-  | Helpers
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Helpers
+   *
+   * Time and date text, file name parts and a status message.
+   */
   const pad = (n) => String(n).padStart(2, '0');
-  /** 1:05:09, 4:07 (seconds). */
   function clock(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -136,12 +136,11 @@ LiteOS.ready((OS) => {
     return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | What's kept on the drive
-  |--------------------------------------------------------------------------
-  */
-  /** files: what's kept about each recording (length, waveform), by path; settings: the Settings page. */
+  /**
+   * What's kept on the drive
+   *
+   * files: what's kept about each recording (length, waveform), by path; settings: the Settings page.
+   */
   const state = { files: {}, speed: 1, settings: Object.assign({}, DEFAULTS) };
   async function loadState() {
     try {
@@ -163,10 +162,11 @@ LiteOS.ready((OS) => {
       }
     } catch (e) { /* first start */ }
   }
-  /** The folder recordings are kept in. */
   const dir = () => state.settings.dir || DIR;
+
   /** A folder as a place: "My drive › Music › Recordings". */
   const place = (p) => ['My drive'].concat(String(p).split('/').filter(Boolean)).join(' › ');
+
   /** Said once when the folder chosen in Settings was gone and recordings went back to the default one. */
   let folderGone = '';
   let saving = Promise.resolve();
@@ -187,6 +187,7 @@ LiteOS.ready((OS) => {
       try { await OS.fs.mkdir(at); } catch (e) { /* there */ }
     }
   }
+
   /** The folder chosen in Settings is gone (moved, renamed, deleted): back to the default one, with a note. */
   async function checkDir() {
     if (!state.settings.dir) return;
@@ -196,15 +197,16 @@ LiteOS.ready((OS) => {
     saveState();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The list
-  |--------------------------------------------------------------------------
-  */
-  /** [{ name, path, mtime, size }] */
+  /**
+   * The list
+   *
+   * [{ name, path, mtime, size }]
+   */
   let items = [];
+
   /** A path. */
   let selected = null;
+
   /**
    * What's kept for recordings in this folder that are gone goes too (another folder's are kept for when it's chosen
    * again).
@@ -222,7 +224,6 @@ LiteOS.ready((OS) => {
     renderList();
   }
   function lengthOf(e) { const f = state.files[e.path]; return f && f.duration ? f.duration / 1000 : null; }
-  /** The empty list shows Sound Recorder's own icon from the set (a microphone). */
   const emptyMark = (() => { const img = OS.sysIcon ? OS.sysIcon('app.recorder') : null; return img ? '<img src="' + esc(img) + '" alt="" draggable="false" width="48" height="48">' : ico('sr-mic', 40); })();
   function renderList() {
     const el = $('#list');
@@ -256,11 +257,11 @@ LiteOS.ready((OS) => {
     selected = null; trim = null; stopPlayer(); renderList(); renderReady();
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Ready
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Ready
+   *
+   * The record button, microphone choice, level and where recordings go.
+   */
   const main = $('#main');
   function renderReady(note, error) {
     stopMeter();
@@ -277,12 +278,11 @@ LiteOS.ready((OS) => {
     startMeter(false);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Microphones and the level before recording
-  |--------------------------------------------------------------------------
-  */
-  /** The microphones the browser lists ([{ id, label }]); their names come once it has been allowed to use one. */
+  /**
+   * Microphones and the level before recording
+   *
+   * The microphones the browser lists ([{ id, label }]); their names come once it has been allowed to use one.
+   */
   let mics = [];
   async function loadMics() {
     try {
@@ -296,6 +296,7 @@ LiteOS.ready((OS) => {
   }
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', loadMics);
   const micOpts = () => [['', 'Default microphone']].concat(mics.map((m) => [m.id, m.label]));
+
   /** The microphone chosen, while it's connected; otherwise the default. */
   const micValue = () => (state.settings.mic && mics.some((m) => m.id === state.settings.mic) ? state.settings.mic : '');
   function audioConstraints(exact) {
@@ -303,6 +304,7 @@ LiteOS.ready((OS) => {
     if (exact && micValue()) c.deviceId = { exact: micValue() };
     return c;
   }
+
   /** The chosen microphone, or the default when it can't be opened (unplugged since). */
   async function openMic() {
     try { return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(true) }); } catch (e) {
@@ -310,11 +312,13 @@ LiteOS.ready((OS) => {
       throw e;
     }
   }
+
   /** The level meter while it runs: { stream, ac, analyser, buf, raf, level }. */
   let meter = null;
   async function micAllowed() {
     try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'granted'; } catch (e) { return false; }
   }
+
   /**
    * The level under the record button. It opens the microphone only when the browser already allows it (or when
    * Check the microphone is pressed), and lets go of it when the page changes or the window is hidden.
@@ -373,13 +377,13 @@ LiteOS.ready((OS) => {
   const format = () => (state.settings.format !== 'webm' && server.available ? state.settings.format : 'webm');
   const formatName = (f) => (FORMATS.find((x) => x[0] === f) || FORMATS[0])[1];
 
-  /*
-  |--------------------------------------------------------------------------
-  | Settings
-  |--------------------------------------------------------------------------
-  */
-  /** The gear beside New recording shows Settings in the page; it looks pressed while they are open. */
   $('#setBtn').innerHTML = ico('settings', 17);
+
+  /**
+   * Settings
+   *
+   * The gear beside New recording shows Settings in the page; it looks pressed while they are open.
+   */
   function setGear(on) { $('#setBtn').setAttribute('aria-pressed', String(!!on)); }
   const dateStamp = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes());
   const NAMING_OPTS = () => [['number', 'Numbered (Recording 3)'], ['date', 'Date and time (' + dateStamp(new Date()) + ')']];
@@ -417,7 +421,11 @@ LiteOS.ready((OS) => {
     renderSettings();
     setPage(true);
   }
-  /** The gear always opens Settings (New recording or a recording leaves them), so in a narrow window it never closes them unseen. */
+
+  /**
+   * The gear always opens Settings (New recording or a recording leaves them), so in a narrow window it never closes
+   * them unseen.
+   */
   $('#setBtn').addEventListener('click', showSettings);
   function changeSetting(key, value) {
     state.settings[key] = value;
@@ -460,10 +468,7 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /**
-   * Combo box, as Clock's and Settings': a button that opens LiteOS's own flyout of choices (never the browser's
-   * select).
-   */
+  /** A button that opens LiteOS's own flyout of choices (never the browser's select). */
   function comboHtml(id, opts, value, aria) {
     const cur = opts.find((o) => String(o[0]) === String(value)) || opts[0];
     return '<button type="button" class="combo" id="' + id + '" data-value="' + esc(cur[0]) + '" aria-haspopup="listbox" aria-expanded="false" aria-label="' + esc(aria) + '">' +
@@ -513,13 +518,14 @@ LiteOS.ready((OS) => {
   document.addEventListener('mousedown', (e) => { if (flyout && !flyout.el.contains(e.target) && e.target.closest('.combo') !== flyout.btn) closeCombo(); }, true);
   window.addEventListener('resize', closeCombo);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Recording
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Recording
+   *
+   * Recording with its backup copy, names, keep-on-top window and markers.
+   */
   let rec = null;
-  /** The browser's own saved copy of a recording in progress (IndexedDB), by user. */
+
+  /** A guest's copy of a recording in progress, in this browser; an account's is on the server (backup, below). */
   const DB_NAME = 'liteos.recorder.' + ((OS.user && (OS.user.username || OS.user.id)) || 'me');
   function db() {
     return new Promise((res, rej) => {
@@ -556,6 +562,7 @@ LiteOS.ready((OS) => {
     while (taken.has('recording ' + n)) n++;
     return 'Recording ' + n;
   }
+
   function mimeType() {
     const kinds = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
     return kinds.find((k) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(k)) || '';
@@ -656,7 +663,8 @@ LiteOS.ready((OS) => {
     const n = rec ? rec.markers.length : 0;
     return n ? n + (n === 1 ? ' marker' : ' markers') + '. M adds another; R stops and saves.' : 'Space pauses. M adds a marker. R stops and saves.';
   }
-  /** A marker while recording: kept with the recording when it's saved (and with what's kept in the browser). */
+
+  /** A marker while recording: kept with the recording when it's saved (and with its backup). */
   function addRecMarker() {
     const r = rec;
     if (!r) return;
@@ -669,6 +677,7 @@ LiteOS.ready((OS) => {
     drawLive(r);
     say(m.name + ' added at ' + clock(t / 1000));
   }
+
   /** A loudness every 50 ms: drawn as it comes, kept (shrunk) for the recording's own waveform. */
   function tick() {
     const r = rec;
@@ -695,6 +704,7 @@ LiteOS.ready((OS) => {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     const step = 5, n = Math.floor(w / step), from = Math.max(0, r.peaks.length - n);
+
     /** Drawn against the loudest of what's in view, so a quiet voice still shows its shape. */
     let top = 0.05;
     for (let i = from; i < r.peaks.length; i++) if (r.peaks[i] > top) top = r.peaks[i];
@@ -704,7 +714,6 @@ LiteOS.ready((OS) => {
       const x = w - (r.peaks.length - i) * step;
       g.fillRect(x, (h - a) / 2, 3, a);
     }
-    /** Markers scroll with the sound, a line with a flag at the top. */
     g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#1B1F24';
     r.markers.forEach((m) => {
       const x = Math.round(w - (r.peaks.length - m.pi) * step);
@@ -741,6 +750,7 @@ LiteOS.ready((OS) => {
     say('Stopped. Saving ' + r.name);
     try { r.mr.stop(); } catch (e) { finishRecording(r); }
   }
+
   /**
    * The loudness measured while recording (about 20 a second), shrunk to at most PEAKS_MAX bars (or stretched to
    * PEAKS_MIN for a short one) of 0 to 100, the loudest moment the top.
@@ -782,6 +792,7 @@ LiteOS.ready((OS) => {
       renderReady('“' + r.name + '” couldn’t be saved to your drive. It is kept in this browser and saved the next time Sound Recorder opens.', true);
     }
   }
+
   /**
    * A recording to the drive, its length written in; what's kept about it (length, waveform, markers) to the state.
    * In another format it's made on the server first; if that fails it's saved as recorded, and says so.
@@ -817,6 +828,7 @@ LiteOS.ready((OS) => {
       return null;
     }
   }
+
   /** Recordings cut short before (the window closed while recording) are put together and saved now. */
   async function recover() {
     const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
@@ -834,18 +846,20 @@ LiteOS.ready((OS) => {
       await idb('readwrite', (s) => s.delete(IDBKeyRange.bound(id + ':', id + ':￿')));
     }
   }
+
   /** Closing the window while recording asks first; what's recorded so far is kept either way. */
   window.addEventListener('beforeunload', (e) => { if (rec) { e.preventDefault(); e.returnValue = ''; } });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Playing
-  |--------------------------------------------------------------------------
-  */
-  /** { audio, path, entry, raf } */
+  /**
+   * Playing
+   *
+   * { audio, path, entry, raf }
+   */
   let player = null;
+
   /** How far the waveform is zoomed in (1 is the whole recording) and where its view starts (seconds). */
   let zoom = 1, viewStart = 0;
+
   /** Trimming: null, or { mode: 'keep' | 'remove', s, e } (seconds): the selection and what happens to it. */
   let trim = null;
   let trimBusy = false;
@@ -866,9 +880,9 @@ LiteOS.ready((OS) => {
     renderPlayer(entry);
     if (keepFocus) { const row = $('#list').querySelector('[data-path="' + CSS.escape(path) + '"]'); if (row) row.focus(); }
   }
-  /** 0:12.4 (seconds, to the tenth). */
   const clock10 = (sec) => clock(sec) + '.' + Math.floor(((sec || 0) % 1) * 10);
   const fileOf = (entry) => state.files[entry.path] || {};
+
   /**
    * A recording's address with its version (modified time and size) on it: a recording saved over keeps its path, and
    * the browser would otherwise play, measure or trim the copy it kept of the old one.
@@ -928,6 +942,7 @@ LiteOS.ready((OS) => {
     drawPlayer();
     peaksFor(entry);
   }
+
   /** Under the waveform: the playing controls, or while trimming, what to do with the selection and how to save. */
   function renderCtl() {
     const el = $('#plCtl');
@@ -990,6 +1005,7 @@ LiteOS.ready((OS) => {
     const d = player.audio.duration;
     return isFinite(d) && d > 0 ? d : (lengthOf(player.entry) || 0);
   }
+
   /** What's in view: the whole recording at 1×, a part of it zoomed in. */
   function view() {
     const total = totalOf();
@@ -998,6 +1014,7 @@ LiteOS.ready((OS) => {
     return { total, start: viewStart, span };
   }
   const maxZoom = () => Math.max(1, Math.min(64, (totalOf() || 0) / 2));
+
   /** Zooms by a factor, the moment at `at` (seconds) staying where it is on the screen. */
   function zoomBy(factor, at) {
     if (!player) return;
@@ -1021,13 +1038,13 @@ LiteOS.ready((OS) => {
     g.clearRect(0, 0, w, h);
     const playing = !player.audio.paused && !player.audio.ended;
     let at = player.audio.currentTime || 0;
+
     /** Playing while trimming plays only what's kept: the end of the selection stops it, a part cut out is skipped. */
     if (trim && playing) {
       if (trim.mode === 'keep' && at >= trim.e) { player.audio.pause(); player.audio.currentTime = trim.s; at = trim.s; }
       else if (trim.mode === 'remove' && at > trim.s && at < trim.e) { player.audio.currentTime = trim.e; at = trim.e; }
     }
     let v = view();
-    /** Zoomed in and playing, the view follows the playhead. */
     if (playing && zoom > 1 && (at > v.start + v.span || at < v.start)) { viewStart = at - v.span * 0.1; v = view(); }
     const total = v.total;
     const toX = (t) => ((t - v.start) / v.span) * w;
@@ -1054,7 +1071,6 @@ LiteOS.ready((OS) => {
       g.fillRect(i * step, (h - a) / 2, 2.5, a);
     }
     g.globalAlpha = 1;
-    /** Markers: a thin line with a flag at the top. */
     g.fillStyle = ink;
     markersOf(player.entry).forEach((m) => {
       const x = toX(m.t / 1000);
@@ -1064,6 +1080,7 @@ LiteOS.ready((OS) => {
     });
     const head = $('#plHead');
     if (head) { const x = toX(at); head.style.display = x < 0 || x > w ? 'none' : ''; head.style.left = ((x / w) * 100).toFixed(3) + '%'; }
+
     /** A handle out of view (zoomed in) is hidden, so it can't push the page sideways. */
     main.querySelectorAll('.sr-handle').forEach((hd) => { const x = toX(trim[hd.dataset.h]); hd.style.visibility = x < -1 || x > w + 1 ? 'hidden' : ''; hd.style.left = ((Math.max(0, Math.min(w, x)) / w) * 100).toFixed(3) + '%'; });
     const sc = $('#plScroll');
@@ -1084,6 +1101,7 @@ LiteOS.ready((OS) => {
   async function peaksFor(entry) {
     const f = state.files[entry.path];
     if ((f && f.peaks && f.peaks.length) || measuring.has(entry.path)) return;
+
     /** A long one keeps the plain line: decoding it would need too much memory on a thin client. */
     if ((entry.size || 0) > 8 * 1024 * 1024) return;
     measuring.add(entry.path);
@@ -1118,6 +1136,7 @@ LiteOS.ready((OS) => {
       player.audio.play().catch(() => {});
     } else player.audio.pause();
   }
+
   /** Keeps a moment in view when zoomed in (after a jump). */
   function reveal(t) {
     const v = view();
@@ -1129,7 +1148,6 @@ LiteOS.ready((OS) => {
     reveal(player.audio.currentTime);
     drawPlayer();
   }
-  /** The moment (seconds) under a point of the waveform. */
   function timeAt(clientX) {
     const s = $('#seek');
     const r = s.getBoundingClientRect();
@@ -1171,7 +1189,6 @@ LiteOS.ready((OS) => {
     const handle = e.target.closest('.sr-handle');
     let move;
     if (trim && handle) {
-      /** A handle: moves that end of the selection. */
       const which = handle.dataset.h;
       move = (ev) => { const t = timeAt(ev.clientX); if (which === 's') setTrim(Math.min(t, trim.e), trim.e); else setTrim(trim.s, Math.max(t, trim.s)); };
     } else if (trim) {
@@ -1188,6 +1205,7 @@ LiteOS.ready((OS) => {
     s.addEventListener('pointermove', move);
     s.addEventListener('pointerup', up);
   });
+
   /** Ctrl and the wheel zoom the waveform around the pointer; the wheel alone moves a zoomed one along. */
   main.addEventListener('wheel', (e) => {
     const s = e.target.closest('#seek, #plScroll');
@@ -1210,6 +1228,7 @@ LiteOS.ready((OS) => {
     const tm = e.target.closest('[data-tm]');
     if (tm && trim) {
       trim.mode = tm.dataset.tm;
+
       /** Cutting out the whole recording means nothing: a third in the middle is picked to start from. */
       const total = totalOf();
       if (trim.mode === 'remove' && trim.e - trim.s >= total - 0.05) { trim.s = total / 3; trim.e = (total * 2) / 3; }
@@ -1268,7 +1287,7 @@ LiteOS.ready((OS) => {
   main.addEventListener('keydown', (e) => {
     const hd = e.target.closest('.sr-handle');
     if (hd && trim) {
-      /** A handle with the keys: Left and Right move it a tenth of a second (Shift, a second), Home and End to the ends. */
+      /** Left and Right move a handle a tenth of a second (Shift, a second); Home and End take it to the ends. */
       const d = e.shiftKey ? 1 : 0.1;
       const k = hd.dataset.h;
       let t = trim[k];
@@ -1283,12 +1302,11 @@ LiteOS.ready((OS) => {
   });
   new ResizeObserver(() => { if (player) drawPlayer(); }).observe(main);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Markers
-  |--------------------------------------------------------------------------
-  */
-  /** A marker where the recording is playing (or paused), named "Marker 1", "Marker 2", ... (renamed in the list). */
+  /**
+   * Markers
+   *
+   * A marker where the recording is playing (or paused), named "Marker 1", "Marker 2", ... (renamed in the list).
+   */
   function addMarker() {
     if (!player || trim) return;
     const f = state.files[player.entry.path] = state.files[player.entry.path] || {};
@@ -1310,11 +1328,6 @@ LiteOS.ready((OS) => {
     return 'Marker ' + n;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Trimming
-  |--------------------------------------------------------------------------
-  */
   /**
    * Trimming works on the file itself, without decoding or encoding it again (LOS_trimAudio, assets/js/media/trim.js):
    * WebM (what Sound Recorder records) and WAV. Other kinds wait for the formats through the server (phase 3).
@@ -1342,11 +1355,13 @@ LiteOS.ready((OS) => {
     const b = main.querySelector('[data-pa="trim"]');
     if (b) b.focus();
   }
+
   /** The parts kept, in milliseconds. */
   function keptRanges() {
     const total = totalOf() * 1000;
     return trim.mode === 'keep' ? [[trim.s * 1000, trim.e * 1000]] : [[0, trim.s * 1000], [trim.e * 1000, total + 1000]].filter(([a, z]) => z - a > 1);
   }
+
   /** The waveform of what's kept: the parts of the old one, joined. */
   function keptPeaks(peaks, totalMs, ranges) {
     if (!Array.isArray(peaks) || !peaks.length || !totalMs) return [];
@@ -1368,6 +1383,7 @@ LiteOS.ready((OS) => {
     }
     return out;
   }
+
   /** Markers in what's kept, moved to their new times; those in a part cut out go. */
   function keptMarkers(markers, totalMs, ranges) {
     const out = [];
@@ -1399,6 +1415,7 @@ LiteOS.ready((OS) => {
     let removed = false;
     try {
       const blob = await bytesOf(entry);
+
       /** WebM and WAV are cut here, copying what's kept; other kinds on the server, at about the quality they had. */
       const res = (window.LOS_trimKinds || []).includes(ext(entry.name)) ? await window.LOS_trimAudio(blob, ext(entry.name), ranges)
         : await OS.media.audio(blob, { to: ext(entry.name), quality: 'same', keep: ranges });
@@ -1469,25 +1486,25 @@ LiteOS.ready((OS) => {
     } catch (e) { OS.notify(e.message, { type: 'error', title: 'Couldn’t delete' }); }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keys
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Keys
+   *
+   * Shortcuts to record, pause, play, seek, zoom, mark, rename and delete.
+   */
   document.addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('input, textarea, dialog, .st-flyout')) return;
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); if (rec) stopRecording(); else startRecording(); return; }
     if (ctrl || e.altKey) return;
-    /** R starts a recording, or stops and saves the one going (as Ctrl+R, which a browser outside LiteOS keeps for itself). */
+
+    /** R alone does what Ctrl+R does, since a browser outside LiteOS keeps Ctrl+R for itself. */
     if ((e.key === 'r' || e.key === 'R') && !e.repeat && !e.shiftKey && (rec || !trim)) { e.preventDefault(); if (rec) stopRecording(); else startRecording(); return; }
-    /** Escape leaves the compact view, or trimming without saving. */
     if (e.key === 'Escape' && mini) { e.preventDefault(); setMini(false); return; }
     if (e.key === 'Escape' && trim && !trimBusy) { e.preventDefault(); exitTrim(); return; }
-    /** F2 renames and Delete deletes the recording picked, wherever the focus is in the window (not while trimming). */
+
+    /** F2 and Delete act on the recording picked wherever the focus is in the window (not while trimming). */
     if (e.key === 'F2' && selected && !rec && !trim) { e.preventDefault(); renameSelected(); return; }
     if (e.key === 'Delete' && selected && !rec && !trim) { e.preventDefault(); removeSelected(); return; }
-    /** M adds a marker, recording or playing; + and - zoom the waveform. */
     if ((e.key === 'm' || e.key === 'M') && !e.repeat) { if (rec) { e.preventDefault(); addRecMarker(); } else if (player && !trim) { e.preventDefault(); addMarker(); } return; }
     if ((e.key === '+' || e.key === '=') && player && !rec) { e.preventDefault(); zoomBy(2); return; }
     if (e.key === '-' && player && !rec) { e.preventDefault(); zoomBy(0.5); return; }
@@ -1498,11 +1515,11 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Menus and start
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Menus and start
+   *
+   * The File menu, then loading settings, recovery and the recordings list.
+   */
   if (OS.win.setMenus) {
     OS.win.setMenus([
       { label: 'File', items: [
@@ -1514,6 +1531,7 @@ LiteOS.ready((OS) => {
     ]);
   }
   OS.win.setTitle('Sound Recorder');
+
   /** With nothing recorded yet, the record button shows, not an empty list. */
   loadState().then(async () => {
     try { server = Object.assign(server, await OS.media.status()); } catch (e) { /* the formats on the server stay off */ }

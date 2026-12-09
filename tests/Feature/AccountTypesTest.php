@@ -56,12 +56,11 @@ class AccountTypesTest extends TestCase
         return $user;
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | The Matrix
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * The matrix
+     *
+     * What each role may do, and each switch of a Local account.
+     */
     public function test_administrators_and_standard_users_can_do_everything_they_could_before(): void
     {
         $installed = app(AppRegistry::class)->ids();
@@ -148,12 +147,11 @@ class AccountTypesTest extends TestCase
         $this->assertFalse($can['drive'] || $can['web'] || $can['admin']);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | The Server Refuses
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * The server refuses
+     *
+     * Refused routes and apps, logging, name and password switches.
+     */
     public function test_web_off_refuses_every_relay_route_and_logs_it(): void
     {
         $this->actingAs($this->local(['web' => false]));
@@ -268,12 +266,11 @@ class AccountTypesTest extends TestCase
             ->assertJsonPath('result.user.can.settingsDevice', false);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Accounts and Storage
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * Accounts and storage
+     *
+     * Making an account Local and back, its switches and default quota.
+     */
     public function test_a_local_account_has_its_own_default_quota(): void
     {
         SystemSettings::save(['defaultQuotaMB' => 1000, 'defaultLocalQuotaMB' => 200]);

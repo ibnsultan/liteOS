@@ -1,13 +1,15 @@
-/* LiteOS desktop shell: sign-in, setup, window manager, dock/taskbar, launcher,
- * quick settings, dialogs and the host API that apps talk to (window.LiteOSHost). */
+/**
+ * LiteOS desktop shell
+ *
+ * Sign-in, setup, window manager, dock/taskbar, launcher, quick settings, dialogs and the host API that apps talk to
+ * (window.LiteOSHost).
+ */
 (function () {
   'use strict';
 
   const root = document.getElementById('os');
   const endpoint = (action) => window.LOS_endpoint(action);
-  /** A file on the user's drive as a URL (pictures, wallpapers, downloads). */
   const rawUrl = (path, download) => endpoint('fs.raw') + '?path=' + encodeURIComponent(path) + (download ? '&download=1' : '');
-  /** System icons come from the icon set where it has one for the glyph name (LOS_sysGlyph), the glyph otherwise. */
   const ICON = (n, s, c) => window.LOS_sysGlyph(n, s, c);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -15,6 +17,7 @@
 
   const S = { csrf: window.LOS_CONFIG.csrf, user: null, settings: null, system: {}, setupNeeded: false };
   const UI = { pop: null, lsQuery: '', recent: [], results: [], usage: null, lockShown: false };
+
   /**
    * What each app window asked to hear about (settings and theme changes): listener -> its window. A window's
    * listeners go when it closes or loads again: a function of a page that has gone still runs when called, and
@@ -25,7 +28,6 @@
   let zTop = 100;
   let focusedId = null;
   let winSeq = 0;
-  /** Tasks: who watches the windows (System Monitor), and the asking of each window whether it still answers. */
   const TASKS = { subs: new Map(), timer: 0, queued: 0, since: Date.now(), input: Date.now(), leave: new Set() };
   const PING_EVERY = 2000, PING_LATE = 5000;
   const DEFAULTS = {
@@ -36,12 +38,6 @@
     quickAccess: ['/Desktop', '/Downloads', '/Documents', '/Pictures', '/Music', '/Videos'],
     launcherWidth: 0, appUsage: {},
   };
-
-  /*
-  |--------------------------------------------------------------------------
-  | API
-  |--------------------------------------------------------------------------
-  */
 
   /**
    * api
@@ -87,6 +83,7 @@
     notify('You were signed out. Sign in again to continue.', { type: 'error', title: 'Signed out' });
     setTimeout(() => location.reload(), 1500);
   }
+
   /**
    * A refused request (401) tells the desktop its session ended, but a desktop that asks the server little (a guest's
    * files are answered in the browser) could go on looking signed in, and the next app window would then show the
@@ -104,11 +101,11 @@
   setInterval(checkSession, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Helpers
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Helpers
+   *
+   * Avatars, app and file tiles, sizes, paths, time and date, theme, wallpaper.
+   */
   const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   const avatar = (u, size) => '<span class="avatar" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.38) + 'px;background:' + esc(u.color || '#2F6FD6') + '">' + esc(initials(u.name)) + '</span>';
   const tileBg = (c) => 'background:linear-gradient(180deg,' + c[0] + ',' + c[1] + ')';
@@ -146,18 +143,17 @@
     return wp.css;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The device (LiteLink)
-  |--------------------------------------------------------------------------
-  |
-  | On a LiteLink thin client, LiteLink gives this page window.LiteLink (docs/litelink-integration.md). The shell
-  | uses it for the device's power (restart, shut down, End session), its sound (the volume in the top bar, the tray
-  | and Quick settings), its network (an icon with its state) and Bluetooth (a Quick settings tile): each only once
-  | LiteLink answered and allows that area. Anywhere else DEV.ll stays null, none of this shows, and nothing calls it.
-  |
-  */
+  /**
+   * The device (LiteLink)
+   *
+   * On a LiteLink thin client, LiteLink gives this page window.LiteLink (see docs/apps/development/litelink.md). The
+   * shell uses it for the device's power (restart, shut down, End session), its sound (the volume in the top bar, the
+   * tray and Quick settings), its network (an icon with its state) and Bluetooth (a Quick settings tile): each only
+   * once LiteLink answered and allows that area. Anywhere else DEV.ll stays null, none of this shows, and nothing
+   * calls it.
+   */
   const DEV = { ll: null, caps: {}, audio: null, net: null, bt: null, started: false };
+
   /**
    * What this account may do with the device (OS.user.can): restarting, shutting down and Bluetooth change the device
    * for everyone, so Local accounts and guests don't get them; USB drives need can.usb.
@@ -165,6 +161,7 @@
   const DEV_NEEDS = { power: 'settingsDevice', bluetooth: 'settingsDevice', storage: 'usb', print: 'print' };
   const devHas = (area) => !!(DEV.ll && DEV.caps[area]) && !(DEV_NEEDS[area] && S.user && S.user.can && !S.user.can[DEV_NEEDS[area]]);
   const devAudio = () => (devHas('audio') && DEV.caps.audio.output && DEV.audio ? DEV.audio : null);
+
   /**
    * Ask LiteLink, once, what it allows, then follow the device's sound, network and Bluetooth. A volume changed
    * elsewhere (LiteLink's volume menu, a headset, Settings) is followed, unless a slider is being dragged.
@@ -192,6 +189,7 @@
       redraw();
     }, () => {});
   }
+
   /** The volume shown: the device's on a LiteLink device, LiteOS's own app volume otherwise. */
   function volIconName() {
     const a = devAudio();
@@ -203,8 +201,12 @@
     if (!devAudio()) return;
     DEV.ll.audio.set(changes).then((a) => { DEV.audio = a; }).catch((e) => notify(e.message, { type: 'error', title: 'Sound' }));
   }, 120);
-  /** The network icon: wired, Wi-Fi or offline, line glyphs in the text colour like the volume icon beside it (the
-   * icon set's tray files are a pale grey made for dark panels, lost on a light taskbar, and solid where the rest are lines). */
+
+  /**
+   * The network icon: wired, Wi-Fi or offline, line glyphs in the text colour like the volume icon beside it (the
+   * icon set's tray files are a pale grey made for dark panels, lost on a light taskbar, and solid where the rest are
+   * lines).
+   */
   function netIcon(size) {
     const n = DEV.net;
     return window.LOS_icon(!n || !n.connected ? 'netOffline' : n.kind === 'wifi' ? 'netWifi' : 'netWired', size || 16);
@@ -216,6 +218,7 @@
   }
   const netButton = (cls) => (devHas('network') && DEV.net
     ? '<button class="' + cls + '" data-act="net" aria-label="Network: ' + esc(netLabel()) + '" title="' + esc(netLabel()) + '">' + netIcon(16) + '</button>' : '');
+
   /** Restart, shut down or end the LiteLink session: the windows close, so unsaved changes are asked about first. */
   async function deviceAction(kind) {
     const words = { restart: ['Restart the device?', 'Restart', 'Restarting…'], shutdown: ['Shut down the device?', 'Shut down', 'Shutting down…'],
@@ -232,12 +235,6 @@
       showBoot(words[2]);
     } catch (e) { notify(e.message, { type: 'error', title: 'Couldn’t ' + words[1].toLowerCase() }); }
   }
-
-  /*
-  |--------------------------------------------------------------------------
-  | Boot
-  |--------------------------------------------------------------------------
-  */
 
   /**
    * boot
@@ -262,24 +259,22 @@
     prepareDesktop(!!window.LOS_CONFIG.welcome);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Guest drive
-  |--------------------------------------------------------------------------
-  |
-  | The Guest account's files, Trash and settings live in this browser: LOS_endpoint sends the drive's actions to
-  | os/guestfs/..., which assets/js/guest-drive.js answers in every guest page. Where the browser allows a service
-  | worker, the same code also runs there (public/guest-sw.js), so <img>, <video> and downloads of a guest's files
-  | work too; without one only fetch() reaches them. The guest's own settings are kept there as well and laid over
-  | the defaults the server sent (only keys the server knows are kept).
-  |
-  */
+  /**
+   * Guest drive
+   *
+   * The Guest account's files, Trash and settings live in this browser: LOS_endpoint sends the drive's actions to
+   * os/guestfs/..., which assets/js/guest-drive.js answers in every guest page. Where the browser allows a service
+   * worker, the same code also runs there (public/guest-sw.js), so <img>, <video> and downloads of a guest's files
+   * work too; without one only fetch() reaches them. The guest's own settings are kept there as well and laid over
+   * the defaults the server sent (only keys the server knows are kept).
+   */
   S.guestBase = null;
   const guestSettings = (mine) => {
     const out = Object.assign({}, S.guestBase);
     Object.keys(mine || {}).forEach((k) => { if (k in S.guestBase) out[k] = mine[k]; });
     return out;
   };
+
   /** An account that isn't the guest has no use for a guest drive worker left on this browser by an earlier guest. */
   function dropGuestWorker() {
     const sw = navigator.serviceWorker;
@@ -289,6 +284,7 @@
       if (w && /\/guest-sw\.js(\?|$)/.test(new URL(w.scriptURL).pathname + new URL(w.scriptURL).search)) r.unregister();
     })).catch(() => {});
   }
+
   /** Start the guest drive. A browser that can't keep one is reported once the desktop is up. */
   async function startGuestDrive() {
     S.guestBase = S.settings;
@@ -306,18 +302,16 @@
     try { S.settings = guestSettings(await api('settings.get')); } catch (e) { /* the defaults, then */ }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Preparing the desktop
-  |--------------------------------------------------------------------------
-  |
-  | The boot screen is also the waiting room: the desktop is built behind it with the user's data already in hand
-  | (what's on the desktop, recent files, storage), then it waits for the wallpaper, the icons and the fonts, so
-  | nothing pops in or moves once it fades. Each wait has a cap, so a slow request never keeps the user out.
-  |
-  */
+  /**
+   * Preparing the desktop
+   *
+   * The boot screen is also the waiting room: the desktop is built behind it with the user's data already in hand
+   * (what's on the desktop, recent files, storage), then it waits for the wallpaper, the icons and the fonts, so
+   * nothing pops in or moves once it fades. Each wait has a cap, so a slow request never keeps the user out.
+   */
   const capped = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
   /** Loaded, not decode(): a page in the background never finishes decode(), and loading is the slow part anyway. */
   const loaded = (img) => (img.complete ? null : new Promise((r) => { img.addEventListener('load', r, { once: true }); img.addEventListener('error', r, { once: true }); }));
   const imagesReady = (scope) => Promise.all($$('img', scope).map(loaded));
@@ -328,11 +322,8 @@
     img.src = m[1];
     return loaded(img);
   }
-  /**
-   * Build the desktop behind the boot screen, restore the windows that were open (after a reload), then wait for
-   * the images and fonts before fading. A hidden tab draws no frames, so that wait is capped too. Whether the kite
-   * draws or shimmers is decided in the page itself, before the first paint (components/boot).
-   */
+
+  /** Build the desktop behind the boot screen, restore the windows that were open (after a reload), then wait for the images and fonts before fading (see above). A hidden tab draws no frames, so that wait is capped too. Whether the kite draws or shimmers is decided in the page itself, before the first paint (components/boot). */
   async function prepareDesktop(firstRun) {
     const b = document.getElementById('boot');
     const say = (m) => { const el = b && b.querySelector('.boot-msg'); if (el) el.textContent = m; };
@@ -380,7 +371,6 @@
       setTimeout(() => b.classList.add('gone'), 500);
     }, wait);
   }
-  /** Bring the boot screen back with the shimmer animation and a status line. */
   function showBoot(message) {
     const b = document.getElementById('boot');
     if (!b) return;
@@ -416,12 +406,6 @@
   }
 
 
-  /*
-  |--------------------------------------------------------------------------
-  | Setup & sign-in
-  |--------------------------------------------------------------------------
-  */
-
   /**
    * The one top bar used on every screen (setup, sign-in, lock, desktop).
    * o.launcher: brand opens the launcher · o.app: focused app name · o.menus: show app menus
@@ -456,7 +440,6 @@
     return '<div class="topbar glass">' + brand + left + '<span class="spacer"></span>' + chip + right + '</div>';
   }
 
-  /** The network and volume icons as one button that opens Quick settings (and what is playing). */
   /**
    * The next alarm within a day (reminders.js keeps it in window.LOS_nextAlarm), beside the clock: its icon and time,
    * the name in the tooltip; a click opens Clock's Alarm page. Hidden when there is none (tickClock fills it in).
@@ -466,6 +449,7 @@
   }
   window.addEventListener('los-next-alarm', () => tickClock(document));
 
+  /** The network and volume icons as one button that opens Quick settings (and what is playing). */
   function trayGroup(cls) {
     return '<button class="' + cls + (UI.pop === 'qs' ? ' open' : '') + '" data-act="qs" aria-label="Quick settings" title="Quick settings">' +
       (devHas('network') && DEV.net ? netIcon(16) : '') + ICON(volIconName(), 16) + '</button>';
@@ -493,11 +477,11 @@
     showMenu(items, r.top > window.innerHeight / 2 ? { x: r.left, y: r.top - 6, above: true } : { x: r.right - 210, y: r.bottom + 6 });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Desktop
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Desktop
+   *
+   * Starting the desktop, the clock, applying and saving settings, app usage.
+   */
   let clockTimer = null;
 
   function startDesktop(firstRun, preloaded) {
@@ -608,23 +592,19 @@
     return { x: 0, y: top, w: window.innerWidth, h: Math.max(200, window.innerHeight - top - bottom) };
   }
 
-
-  /*
-  |--------------------------------------------------------------------------
-  | Desktop icons
-  |--------------------------------------------------------------------------
-  |
-  | The shortcuts the user chose in Settings › Personalisation › Desktop icons, then what is in the Desktop folder.
-  |
-  */
+  /**
+   * Desktop icons
+   *
+   * The shortcuts the user chose in Settings › Personalisation › Desktop icons, then what is in the Desktop folder.
+   */
   let deskFiles = [];
-  /** The Desktop folder's items, folders first (none when there is no Desktop folder yet). */
   async function readDeskFiles() {
     let list = [];
     try { list = await api('fs.list', undefined, { path: '/Desktop' }); } catch (e) { list = []; }
     list = (Array.isArray(list) ? list : []).filter((f) => f && f.name && !f.name.startsWith('.'));
     return list.sort((a, b) => (a.type === b.type ? 0 : a.type === 'dir' ? -1 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
+
   /** Reload the Desktop folder, unless an icon is being made and named: its own code reloads when done. */
   async function loadDeskFiles() {
     if (!S.user || deskPending) return;
@@ -636,6 +616,7 @@
   }
   let deskLoading = null;
   let deskAgain = false;
+
   /**
    * Something on the drive changed: look at the Desktop folder again now, and once more if more changes came
    * meanwhile (no timer: background tabs hold timers back for a long time).
@@ -649,6 +630,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) deskFilesChanged(); });
 
   const thisPcIcon = () => (window.LOS_hasSysIcon('device.computer') ? window.LOS_sysIcon('device.computer') : window.LOS_app('files').img);
+
   /** The desktop shortcuts. The Files shortcut is "This PC", as in Windows: the computer, opening on its drives. */
   function deskItems() {
     return (set().desktopIcons || []).map((id) => {
@@ -681,6 +663,7 @@
     { label: 'Text file', ext: 'txt', name: 'New text file', app: 'code' },
   ];
   let deskPending = 0;
+
   /**
    * deskNew
    *
@@ -752,6 +735,7 @@
     opts = opts || {};
     return new Promise((resolve) => deskRenameBox(btn, opts, resolve));
   }
+
   /**
    * The edit box of deskRename. While the item is still being made, the name typed shows on its icon, then it waits
    * for it; the renamed icon stays where it was.
@@ -928,7 +912,6 @@
   }
   window.addEventListener('resize', debounce(layoutDeskIcons, 80));
 
-  /** The nearest free cell to (c, r), or (c, r) itself. */
   function freeCell(c, r, taken, g) {
     for (let d = 0; d < g.cols + g.rows; d++) {
       for (let dc = -d; dc <= d; dc++) {
@@ -942,25 +925,25 @@
     return [c, r];
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dragging icons
-  |--------------------------------------------------------------------------
-  |
-  | The selected icons move together, shown as a drag image above the windows. Dropped on a folder they move into
-  | it, on the Trash they go to the Trash, on a Files window into the folder under the pointer there; anywhere else
-  | on the desktop they take the nearest free cells and keep them.
-  |
-  */
+  /**
+   * Dragging icons
+   *
+   * The selected icons move together, shown as a drag image above the windows. Dropped on a folder they move into
+   * it, on the Trash they go to the Trash, on a Files window into the folder under the pointer there; anywhere else
+   * on the desktop they take new cells: the same offset for each icon, the nearest free cell where that one is taken.
+   */
   let deskDragEnded = 0;
+
   /** Tells open Files windows to refresh. */
   const filesSync = 'BroadcastChannel' in window ? new BroadcastChannel('liteos-files') : null;
   const filesChanged = () => { if (filesSync) filesSync.postMessage('changed'); };
+
   /** The drop helper of an app window under the pointer (Files exposes window.__losDropAt), or null. */
   function frameDropAt(t) {
     if (!t || t.tagName !== 'IFRAME') return null;
     try { const fn = t.contentWindow && t.contentWindow.__losDropAt; return typeof fn === 'function' ? { frame: t, fn } : null; } catch (e) { return null; }
   }
+
   /**
    * Drag desktop icons. An icon still being made has nothing to move yet. The drag image is copies of the icons in a
    * layer above the windows; the icons themselves stay, faded, and both let the pointer through, so what's under the
@@ -1064,16 +1047,13 @@
     b.addEventListener('pointercancel', up);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dropping from Files
-  |--------------------------------------------------------------------------
-  |
-  | Items dragged out of a Files window (their paths travel in the drag data) can be dropped on the desktop: on a
-  | folder or the Trash icon, or on empty desktop, where they move to the Desktop folder and land where they were
-  | dropped, each in the free cell nearest to where it was dropped. Ctrl copies instead of moving, as in Files.
-  |
-  */
+  /**
+   * Dropping from Files
+   *
+   * Items dragged out of a Files window (their paths travel in the drag data) can be dropped on the desktop: on a
+   * folder or the Trash icon, or on empty desktop, where they move to the Desktop folder and land where they were
+   * dropped, each in the free cell nearest to where it was dropped. Ctrl copies instead of moving, as in Files.
+   */
   const DND = 'application/x-liteos-paths';
   const hasPaths = (e) => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes(DND);
   const onDesktop = (t) => !!(t && t.closest && t.closest('.wall, .desk-icons'));
@@ -1140,6 +1120,7 @@
   }
   let deskAnchor = null;
   const deskSel = () => $$('.desk-icon.sel', root);
+
   /**
    * Several icons can be selected: Ctrl+click adds or removes one, Shift+click takes the run from the last one
    * clicked, and dragging on empty desktop draws a selection rectangle.
@@ -1157,6 +1138,7 @@
       deskAnchor = b;
     } else selectDeskIcon(b);
   }
+
   /** Move the selected files to the Trash (the shortcuts aren't files, so they stay). */
   async function trashDeskFiles(btns) {
     const paths = btns.filter((b) => b.dataset.file).map((b) => b.dataset.file);
@@ -1213,7 +1195,6 @@
     target.addEventListener('pointercancel', up);
   });
 
-  /** Open a desktop icon, unless it is still being made. */
   function openDeskIcon(btn) {
     if (btn.classList.contains('pending')) return;
     if (btn.dataset.file) { selectDeskIcon(null); openFile(btn.dataset.file, btn.dataset.type === 'dir'); return; }
@@ -1298,11 +1279,11 @@
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Bars
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Bars
+   *
+   * The dock, classic taskbar and top bar, and the taskbar's overflow arrows.
+   */
   function dockApps() {
     const pinned = (set().pinned || []).filter((id) => window.LOS_app(id));
     const running = [...new Set([...wins.values()].map((w) => w.app.id))];
@@ -1372,6 +1353,7 @@
   }
 
   let tbObserver = null;
+
   /**
    * The classic taskbar's app strip, when its apps overflow: arrows at its ends (only where there's more to see), the
    * mouse wheel scrolls it sideways, and the focused app is kept in view. The arrows are set first: showing them
@@ -1408,17 +1390,16 @@
     if ('ResizeObserver' in window) { tbObserver = new ResizeObserver(sync); tbObserver.observe(strip); }
     sync();
   }
-  /** One page of apps along, from an arrow. */
   function tbPage(dir) {
     const strip = $('#bars .taskbar .apps', root);
     if (strip) strip.scrollBy({ left: dir * Math.max(44, strip.clientWidth - 44), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Popovers
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Popovers
+   *
+   * Opening popups, kept notifications, the calendar and what is playing.
+   */
   function togglePop(name) {
     UI.pop = UI.pop === name ? null : name;
     UI.lsQuery = '';
@@ -1602,18 +1583,15 @@
     }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Notifications kept, the calendar flyout, what is playing
-  |--------------------------------------------------------------------------
-  |
-  | Every notification is kept here (the newest first, up to 50) and listed under the clock, or the bell in the top
-  | bar, grouped by app; the count of those not seen yet shows on that button. The calendar flyout is the month with
-  | the chosen day's events, read from the calendars in /Calendar (the Calendar app's .ics files). What each window
-  | plays is told by the SDK (its media elements and media session): the newest shows in the middle of the top bar
-  | and on top of Quick settings, every one in the media flyout; one starting pauses the others.
-  |
-  */
+  /**
+   * Notifications kept, the calendar flyout, what is playing
+   *
+   * Every notification is kept here (the newest first, up to 50) and listed under the clock, or the bell in the top
+   * bar, grouped by app; the count of those not seen yet shows on that button. The calendar flyout is the month with
+   * the chosen day's events, read from the calendars in /Calendar (the Calendar app's .ics files). What each window
+   * plays is told by the SDK (its media elements and media session): the newest shows in the middle of the top bar
+   * and on top of Quick settings, every one in the media flyout; one starting pauses the others.
+   */
   const NOTES = [];
   let noteSeq = 0;
   function keepNote(n) {
@@ -1643,6 +1621,7 @@
   }
 
   const calLang = navigator.language || undefined;
+
   /** The first day of the week: Settings' choice, or as the language has it (LOS_ics). */
   const calFirstDay0 = () => (window.LOS_ics ? window.LOS_ics.firstDay(set()) : 0);
   const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1690,10 +1669,10 @@
       '<div class="cal-evs"><div class="cal-evh">' + esc(dayKey(sel) === dayKey(today) ? 'Today' : sel.toLocaleDateString(calLang, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' + evRows + '</div></div>';
   }
 
-  /** Window id -> what it plays. */
   const MEDIA = new Map();
   let mediaQueued = 0;
   const mediaList = () => [...MEDIA.values()].filter((m) => wins.has(m.winId)).sort((a, b) => (b.playing - a.playing) || (b.at - a.at));
+
   /** One plays at a time: when a window starts playing, the others pause. */
   function mediaReport(winId, info, ctl) {
     const old = MEDIA.get(winId);
@@ -1716,6 +1695,7 @@
       else if ((UI.pop === 'qs' && set().taskbar === 'classic') || UI.pop === 'media') renderPop();
     });
   }
+
   /**
    * The chip stays centred on the bar, between the app's menus and the status: when there isn't room for it all, its
    * title gets shorter, and with very little room only its buttons show.
@@ -1734,6 +1714,7 @@
     c.classList.toggle('tight', room < 140);
     marquee(c);
   }
+
   /**
    * A title longer than its room goes round like a ticker: it runs left all the way through (a second copy follows
    * it, so it never shows an empty gap), stops at the start for 3 seconds, and goes again. Reduced motion keeps it
@@ -1767,6 +1748,7 @@
   window.addEventListener('resize', () => fitChip());
   const mediaTitle = (m) => { const w = wins.get(m.winId); return m.title || (w ? w.title.replace(/ \u2014 .*$/, '') : '') || 'Playing'; };
   const mediaArt = (m, size) => { const w = wins.get(m.winId); const src = m.artwork || (w ? w.app.img : ''); return src ? '<img src="' + esc(src) + '" alt="" width="' + size + '" height="' + size + '" draggable="false">' : ''; };
+
   /** The top bar's media chip: play or pause first (no app icon), then the title, then previous and next. */
   function mediaChip() {
     const list = mediaList();
@@ -1777,6 +1759,7 @@
       (m.canPrev ? b('m-prev', 'prev', 'Previous') : '') + (m.canNext ? b('m-next', 'next', 'Next') : '') +
       (list.length > 1 ? '<button class="tbm-more" data-act="media" title="Everything playing">+' + (list.length - 1) + '</button>' : '');
   }
+
   /** What is playing as cards: in Quick settings (only when something is), or the media flyout. */
   function mediaCards(inQs) {
     const list = mediaList();
@@ -1792,26 +1775,18 @@
       '<div class="mc-ctl">' + (m.canPrev ? b('m-prev', 'prev', 'Previous') : '') + b('m-toggle', m.playing ? 'pause' : 'play', m.playing ? 'Pause' : 'Play', true) + (m.canNext ? b('m-next', 'next', 'Next') : '') + '</div></div>';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Top bar: app menus
-  |--------------------------------------------------------------------------
-  */
-
-  /*
-  |--------------------------------------------------------------------------
-  | Snap groups (tiling)
-  |--------------------------------------------------------------------------
-  |
-  | Windows snapped to the halves and quarters of the screen form one group, laid out by a small tree: two columns
-  | split by a vertical edge (T.x), and each column holds one window or two stacked ones split at its own ratio (r).
-  | The edges between tiles are shared: dragging one resizes the windows on both sides. The group minimises and comes
-  | forward together, a minimised one keeps its place, and when a window leaves, the window it shared a column with
-  | takes its space.
-  | With the floating bars, the group takes the whole screen and the bars slide away, the same as a maximised window.
-  |
-  */
-  /** Tiles touch: a gap would let a press through to the window behind, and the edge handles sit inside each window. */
+  /**
+   * Snap groups (tiling)
+   *
+   * Windows snapped to the halves and quarters of the screen form one group, laid out by a small tree: two columns
+   * split by a vertical edge (T.x), and each column holds one window or two stacked ones split at its own ratio (r).
+   * The edges between tiles are shared: dragging one resizes the windows on both sides. The group minimises and comes
+   * forward together, a minimised one keeps its place, and when a window leaves, the window it shared a column with
+   * takes its space. With the floating bars, the group takes the whole screen and the bars slide away, the same as a
+   * maximised window.
+   *
+   * Tiles touch: a gap would let a press through to the window behind, and the edge handles sit inside each window.
+   */
   const TILE_GAP = 0;
   const TILE_MIN_W = 360;
   const TILE_MIN_H = 200;
@@ -1907,15 +1882,12 @@
     return null;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Snap Assist
-  |--------------------------------------------------------------------------
-  |
-  | After a snap, an empty part of the group offers the other open windows to fill it. A press anywhere else
-  | dismisses it.
-  |
-  */
+  /**
+   * Snap Assist
+   *
+   * After a snap, an empty part of the group offers the other open windows to fill it. A press anywhere else
+   * dismisses it.
+   */
   let assistEl = null;
   function emptyZone() {
     if (!tiledWins().length) return null;
@@ -2003,6 +1975,11 @@
     };
   }
 
+  /**
+   * Top bar: app menus
+   *
+   * The Help menu, each window's menus and opening one from the top bar.
+   */
   const helpMenu = () => ({ label: 'Help', items: [
     { label: 'Keyboard shortcuts', icon: 'info', action: () => alertDialog({ title: 'Keyboard shortcuts', message: 'Alt + Space — open the launcher. Esc — close menus and dialogs. Double-click a title bar — maximise. Drag a window to the top edge to maximise it, to the left or right edge to snap it to that half, or into a corner for a quarter. Snapped windows share their edges: drag the edge between them to resize both.' }) },
     { label: 'About ' + (S.system.instanceName || 'LiteOS'), icon: 'info', action: () => openApp('settings', { section: 'about' }) },
@@ -2054,7 +2031,6 @@
     return menus;
   }
 
-  /** The desktop itself has no menus in the top bar: just its name. */
   function desktopMenus() { return []; }
 
   function openTopMenu(btn) {
@@ -2067,15 +2043,6 @@
     UI.topMenu = btn.dataset.menu;
     showMenu(m.items, { x: r.left, y: r.bottom + 4 }, () => { btn.classList.remove('open'); UI.topMenu = null; });
   }
-
-  /*
-  |--------------------------------------------------------------------------
-  | Volume
-  |--------------------------------------------------------------------------
-  |
-  | Applies to audio/video inside LiteOS apps.
-  |
-  */
 
   /**
    * Quick settings toggle (Windows 11 style): a rectangular button, label underneath; `more` adds a chevron half.
@@ -2106,6 +2073,7 @@
     return '<div class="qpager"><div class="qpages">' + pages.map((p) => '<div class="qgrid">' + p.join('') + '</div>').join('') + '</div>' +
       '<div class="qdots" role="tablist" aria-label="Quick settings pages">' + pages.map((p, i) => '<button class="qdot' + (i === at ? ' on' : '') + '" data-act="q-page" data-page="' + i + '" role="tab" aria-selected="' + (i === at) + '" aria-label="Page ' + (i + 1) + ' of ' + pages.length + '"></button>').join('') + '</div></div>';
   }
+
   /** Every page as tall as a full one, back on the page that was up, and the dots following the scroll. */
   function wireQPages() {
     const box = $('#pops .qpages', root);
@@ -2122,6 +2090,11 @@
     }, { passive: true });
   }
 
+  /**
+   * Quick settings toggle (Windows 11 style): a rectangular button, label underneath; `more` adds a chevron half.
+   * The icon is from the tiles' own glyph family (icons.js qs-*), drawn as glyphs: never swapped for a picture from
+   * the icon set.
+   */
   function qTile(act, on, icon, label, title, more) {
     const t = title || label;
     const main = '<button class="qtile' + (on ? ' on' : '') + (more ? ' split' : '') + '" data-act="' + act + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + esc(t) + '" title="' + esc(t) + '">' +
@@ -2186,6 +2159,7 @@
   const isClassicLauncher = () => set().taskbar === 'classic';
   const launcherWidth = () => Math.max(480, Math.min(set().launcherWidth || 820, window.innerWidth - 16));
   const byName = (x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' });
+
   /**
    * Popular (modern): the 16 apps opened most; until there's a history, the pinned apps lead, then the rest in
    * order.
@@ -2197,7 +2171,6 @@
     const pin = (id) => { const i = pins.indexOf(id); return i < 0 ? 999 : i; };
     return [...all].sort((x, y) => (use[y.id] || 0) - (use[x.id] || 0) || pin(x.id) - pin(y.id) || all.indexOf(x) - all.indexOf(y)).slice(0, 16);
   }
-  /** Apps under their first letter: [['A', [apps]], ...]. */
   function byLetter() {
     const groups = [];
     [...window.LOS_APPS].sort(byName).forEach((a) => {
@@ -2254,13 +2227,11 @@
       (UI.recent.length ? '<div class="ls-files">' + UI.recent.slice(0, 6).map(recentBtn).join('') + '</div>' : '<div class="ls-empty">Files you open will show up here.</div>');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The classic launcher's right side
-  |--------------------------------------------------------------------------
-  */
-
-  /** Popular as in the modern launcher (the 10 apps opened most, two rows of five), then Recent with Show all. */
+  /**
+   * The classic launcher's right side
+   *
+   * Popular as in the modern launcher (the 10 apps opened most, two rows of five), then Recent with Show all.
+   */
   function renderClassicSide(cell, recentBtn) {
     const area = $('#pops .lc-side', root);
     if (!area) return;
@@ -2294,11 +2265,11 @@
     });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Windows
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Windows
+   *
+   * Window sizes in the work area, what each frame may do, and opening apps.
+   */
   function hostState() { return { user: S.user, settings: set(), system: S.system }; }
 
   function clampRect(r) {
@@ -2355,6 +2326,7 @@
         return existing;
       }
     }
+
     /**
      * args.newTab: an app with several windows that takes new arguments itself (the Browser) gets them in its window
      * that was in front last, as a desktop browser opens a link from another app in a new tab; a new window only when
@@ -2411,22 +2383,21 @@
     return win;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Loading cover
-  |--------------------------------------------------------------------------
-  |
-  | The app's icon over the window body until its page has loaded (the frame's load event fires once the SDK's
-  | ready() callbacks have run). The icon runs the brand's "Shimmer" loader (motion 02): it sits dimmed while a band
-  | of light sweeps across a second copy of it, so any app icon works without editing the icon itself.
-  | An app whose manifest sets window.reportsReady keeps the cover up after its page loads, until it calls
-  | OS.win.loaded() (when what it opened is on screen); meanwhile OS.win.loading(text, progress) shows a line of text
-  | and a progress bar under the icon. Each message gives it another 15 s, so a slow but busy app stays covered and
-  | one that has stopped answering is uncovered anyway. One that has said nothing at all a few seconds after its page
-  | loaded (it failed while starting, say) is uncovered then rather than after the full wait.
-  |
-  */
+  /**
+   * Loading cover
+   *
+   * The app's icon covers the window body until its page has loaded (the frame's load event fires once the SDK's
+   * ready() callbacks have run). The icon runs the brand's "Shimmer" loader: it sits dimmed while a band of light
+   * sweeps across a second copy of it, so any app icon works without editing the icon itself.
+   *
+   * An app whose manifest sets window.reportsReady keeps the cover up after its page loads, until it calls
+   * OS.win.loaded() (when what it opened is on screen); meanwhile OS.win.loading(text, progress) shows a line of text
+   * and a progress bar under the icon. Each message gives it another 15 s, so a slow but busy app stays covered and
+   * one that has stopped answering is uncovered anyway. One that has said nothing at all a few seconds after its page
+   * loaded (it failed while starting, say) is uncovered then rather than after the full wait.
+   */
   const LOAD_WAIT = 15000, QUIET_WAIT = 3000;
+
   /** Cover the window while its page loads; never leave a window covered (LOAD_WAIT). */
   function winLoading(w) {
     forgetPage(w);
@@ -2442,6 +2413,7 @@
     clearTimeout(w.loadTimer);
     w.loadTimer = setTimeout(() => winLoaded(w), LOAD_WAIT);
   }
+
   /**
    * The frame's page has loaded: uncovered now, unless the app says when it's ready. A new frame first "loads" a blank
    * page (some browsers report that after the listener is attached): not the app yet. An app that is reporting keeps
@@ -2462,6 +2434,7 @@
     const c = $('.win-load', w.el);
     if (c) requestAnimationFrame(() => c.classList.add('done'));
   }
+
   /**
    * The cover's line of text and progress bar. The line is a live region: rewritten only when it changes, so screen
    * readers don't repeat it on every update.
@@ -2560,7 +2533,6 @@
     focus(w);
   }
 
-  /** Maximise or restore a window; maximising takes it out of the group. */
   /** The smallest size a window may be resized to: the app's, or the compact view's while compact. */
   const minOf = (w) => (w.compact ? w.compact.min : w.app.minSize || [360, 240]);
 
@@ -2596,6 +2568,7 @@
     w.el.style.zIndex = String(++zTop);
   }
 
+  /** Maximise or restore a window; maximising takes it out of the group. */
   function toggleMax(w) {
     if (w.compact) return;
     if (!w.max && w.tile) untile(w);
@@ -2744,30 +2717,29 @@
     restore(top);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The desktop across a reload
-  |--------------------------------------------------------------------------
-  |
-  | A reload (F5 on the desktop, the browser's button, an accident) keeps the session but would lose every window.
-  | Just before the page goes, the shell writes down what is open: each window's app, what it was opened with, its
-  | place and size, maximised / snapped / minimised, the stacking order and the focus, plus whatever small state the
-  | app hands over (OS.win.keepState). It goes in sessionStorage: this tab only, gone when the tab closes, a couple
-  | of KB, written once at unload so it costs nothing while you work. Only references are kept, never file contents.
-  | After the reload the boot screen rebuilds the windows behind it. Every one reopens through the normal path, so
-  | the server checks each file again. The windows you can see start at once (the top few); the rest come back asleep
-  | (their frame and icon) and start when first shown, so a dozen windows don't all load together. The record
-  | belongs to the user who wrote it: another user signing in on this tab doesn't get it, and signing out clears it.
-  |
-  */
+  /**
+   * The desktop across a reload
+   *
+   * A reload (F5 on the desktop, the browser's button, an accident) keeps the session but would lose every window.
+   * Just before the page goes, the shell writes down what is open: each window's app, what it was opened with, its
+   * place and size, maximised / snapped / minimised, the stacking order and the focus, plus whatever small state the
+   * app hands over (OS.win.keepState). It goes in sessionStorage: this tab only, gone when the tab closes, a couple
+   * of KB, written once at unload so it costs nothing while you work. Only references are kept, never file contents.
+   *
+   * After the reload the boot screen rebuilds the windows behind it. Every one reopens through the normal path, so
+   * the server checks each file again. The windows you can see start at once (the top few); the rest come back asleep
+   * (their frame and icon) and start when first shown, so a dozen windows don't all load together. The record
+   * belongs to the user who wrote it: another user signing in on this tab doesn't get it, and signing out clears it.
+   */
   const DESK_KEY = 'los_desk';
   const DESK_MAX_WINS = 20;
+
   /** Windows that start straight away after a reload; the rest wait to be shown. */
   const DESK_EAGER = 3;
-  /** The most an app's own state may take, as JSON. */
   const KEEP_MAX = 32 * 1024;
   let deskRestoring = false;
   let deskOff = false;
+
   /**
    * The state an app hands over through OS.win.keepState(fn), if it is small enough. A window never started since
    * the reload keeps what it had then.
@@ -2781,6 +2753,7 @@
       return json && json.length <= KEEP_MAX ? JSON.parse(json) : null;
     } catch (e) { return null; }
   }
+
   /**
    * Write down what is open. It runs at unload (every frame is still alive, so apps can hand over their state) and
    * when the tab goes to the background (a browser may discard a background tab and reload it later).
@@ -2840,35 +2813,32 @@
     if (f && !f[0].min) focus(f[0]); else focusTopmost();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Window previews
-  |--------------------------------------------------------------------------
-  |
-  | Resting the pointer on a running app in the dock or taskbar shows a card for each of its windows: its icon,
-  | title, shape and a close button. A card doesn't draw a copy of the window, which would mean rendering every app
-  | twice; hovering a card "peeks" at the real window instead (shown where it is, even when minimised, with the
-  | others faded out). Nothing runs until the pointer rests on a button, and the cards are removed once it leaves.
-  |
-  */
+  /**
+   * Window previews
+   *
+   * Resting the pointer on a running app in the dock or taskbar shows a card for each of its windows: its icon,
+   * title, shape and a close button. A card doesn't draw a copy of the window, which would mean rendering every app
+   * twice; hovering a card "peeks" at the real window instead (shown where it is, even when minimised, with the
+   * others faded out). Nothing runs until the pointer rests on a button, and the cards are removed once it leaves.
+   */
   const PV = { el: null, app: null, showT: 0, hideT: 0, peek: null };
 
-  /*
-  |--------------------------------------------------------------------------
-  | The pictures on the cards
-  |--------------------------------------------------------------------------
-  |
-  | An app that draws on a canvas (Board, a playing video in Media) hands over what it shows through
-  | LiteOS.win.preview(fn), copied small on each hover (a few ms). Other windows get a snapshot taken when they are
-  | minimised or lose focus: in idle time, one at a time, at most once every few seconds a window, kept as a small
-  | JPEG (some 10 KB). A window holding another site's page (the Browser) or a very large page can't be copied
-  | cheaply, so its card keeps the icon.
-  |
-  */
-  /** The card's picture at twice its size, for sharp screens. */
+  /**
+   * The pictures on the cards
+   *
+   * An app that draws on a canvas (Board, a playing video in Media) hands over what it shows through
+   * LiteOS.win.preview(fn), copied small on each hover (a few ms). Other windows get a snapshot taken when they are
+   * minimised or lose focus: in idle time, one at a time, at most once every few seconds a window, kept as a small
+   * JPEG (some 10 KB). A window holding another site's page (the Browser) or a very large page can't be copied
+   * cheaply, so its card keeps the icon.
+   *
+   * The card's picture at twice its size, for sharp screens.
+   */
   const SNAP_W = 384;
+
   /** A window is copied at most this often (ms). */
   const SNAP_GAP = 4000;
+
   /** Bigger pages keep the icon. */
   const SNAP_MAX_NODES = 5000;
   const snapQ = [];
@@ -2889,6 +2859,7 @@
       return c;
     } catch (e) { return null; }
   }
+
   /**
    * Whether a window's page can be copied: our own page (not another origin), loaded (not still opening, or not
    * started yet), with no frames of other sites, not too large.
@@ -2915,6 +2886,7 @@
       try { if (wins.has(w.id) && !w.min) await snapshot(w); } finally { snapBusy = false; pumpSnaps(); }
     });
   }
+
   /**
    * Copy a window's page for its card. What each copy costs is measured for the browser's performance tools; if the
    * cards are open, the new copy shows at once. A page that can't be copied keeps the icon on its card.
@@ -2939,20 +2911,16 @@
     } catch (e) { w.snapNo = true; }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | A page drawn as a picture
-  |--------------------------------------------------------------------------
-  |
-  | Its HTML and its own stylesheets go into an SVG image, which the browser lays out and paints by itself. Nothing
-  | is worked out element by element; pictures the page shows are read once and kept for the next time (an SVG image
-  | can't fetch anything), and canvases are copied small.
-  |
-  */
-  /** Address -> data: URL. */
+  /**
+   * A page drawn as a picture
+   *
+   * Its HTML and its own stylesheets go into an SVG image, which the browser lays out and paints by itself. Nothing
+   * is worked out element by element; pictures the page shows are read once and kept for the next time as data: URLs
+   * (an SVG image can't fetch anything), and canvases are copied small.
+   */
   const snapImgs = new Map();
-  /** Page -> its styles as text. */
   const snapCss = new WeakMap();
+
   /**
    * A page's styles as text, skipping another site's stylesheet. Inside the image the page isn't the root, so :root
    * rules (the theme's colours) go to its <html>; a frozen picture shows things where they end up, not where an
@@ -2986,6 +2954,7 @@
     snapImgs.set(src, url);
     return url;
   }
+
   /**
    * Draw a page onto a small canvas through an SVG image. The clone doesn't carry over typed values, ticks and
    * canvas pictures, so those are copied into it first.
@@ -3036,7 +3005,7 @@
     const xml = new XMLSerializer().serializeToString(clone);
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '"><foreignObject x="0" y="0" width="100%" height="100%">' + xml + '</foreignObject></svg>';
     {
-      /* a data: address, not a blob: one: Chrome won't let a canvas be read after drawing a blob: SVG with HTML */
+      /** A data: address, not a blob: one: Chrome won't let a canvas be read after drawing a blob: SVG with HTML. */
       const img = new Image();
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
       await img.decode();
@@ -3052,6 +3021,7 @@
   }
   function dropSnap(w) { if (w.snapUrl) URL.revokeObjectURL(w.snapUrl); w.snapUrl = null; }
   const pvList = (appId) => [...wins.values()].filter((w) => w.app.id === appId);
+
   /**
    * previewShow
    *
@@ -3116,6 +3086,7 @@
     if (PV.el) { PV.el.remove(); PV.el = null; }
     PV.app = null;
   }
+
   /** Close a window from its card. One with unsaved changes puts the cards away: its question comes up over it. */
   async function previewClose(w) {
     if (!w) return;
@@ -3132,13 +3103,16 @@
     PV.peek = w && wins.has(w.id) ? w : null;
     root.classList.toggle('win-peek', !!PV.peek);
     if (PV.peek) PV.peek.el.classList.add('peeked');
-    /* the faded windows come back with the same fade, not all at once */
+
+    /** The faded windows come back with the same fade, not all at once. */
     clearTimeout(PV.unpeekT);
     if (was && !PV.peek) { root.classList.add('win-unpeek'); PV.unpeekT = setTimeout(() => root.classList.remove('win-unpeek'), 400); }
     else root.classList.remove('win-unpeek');
   }
+
   /** A window settles once its fade-in is over (.win.settled in os.css). */
   root.addEventListener('animationend', (e) => { if (e.animationName === 'winIn' && e.target.classList.contains('win')) e.target.classList.add('settled'); });
+
   /**
    * The cards come up after a short rest on an app's button; moving along the bar while they show switches straight
    * away. Pressing the button itself (open, cycle, its menu) puts the cards away.
@@ -3159,15 +3133,13 @@
   });
   root.addEventListener('mousedown', (e) => { if (e.target.closest && e.target.closest('#bars [data-app]')) previewHide(); }, true);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Jump lists
-  |--------------------------------------------------------------------------
-  |
-  | Jump list for a dock / taskbar app: quick places, recent items, tasks, then window controls.
-  |
-  */
+  /**
+   * Jump lists
+   *
+   * Jump list for a dock / taskbar app: quick places, recent items, tasks, then window controls.
+   */
   let recentCache = { at: 0, list: [] };
+
   /** Recent files, kept for a few seconds; offline, the old list is kept. */
   async function recentFiles() {
     if (Date.now() - recentCache.at < 8000) return recentCache.list;
@@ -3175,7 +3147,6 @@
     return recentCache.list;
   }
 
-  /** The drive's folders, with their icons from the system icon set. */
   const PLACE_ITEMS = [['Home', '/', 'place.home'], ['Desktop', '/Desktop', 'place.desktop'], ['Documents', '/Documents', 'place.documents'],
     ['Downloads', '/Downloads', 'place.downloads'], ['Pictures', '/Pictures', 'place.pictures'], ['Music', '/Music', 'place.music'], ['Videos', '/Videos', 'place.videos']];
 
@@ -3183,9 +3154,7 @@
     return { label: entry.name, img: window.LOS_sysIcon(window.LOS_fileRole(entry)), title: entry.path, action: () => openApp(appId, args || { path: entry.path }) };
   }
 
-  /**
-   * An app's jump list. Archives keeps its own list of the archives opened (its state file), newest first.
-   */
+  /** Show an app's jump list (see above). Archives keeps its own list of the archives opened (its state file), newest first. */
   async function appMenu(appId, anchor) {
     const app = window.LOS_app(appId);
     if (!app) return;
@@ -3250,13 +3219,11 @@
   }
 
 
-  /*
-  |--------------------------------------------------------------------------
-  | Menus, toasts, dialogs
-  |--------------------------------------------------------------------------
-  */
-
-  /** The menus themselves (submenus, keyboard, the current-choice dot) live in menu.js, shared with the apps. */
+  /**
+   * Menus, toasts, dialogs
+   *
+   * The menus themselves (submenus, keyboard, the current-choice dot) live in menu.js, shared with the apps.
+   */
   function showMenu(items, at, onClose, cls) {
     window.LOS_menu.open(items, at, { onClose, cls, parent: root, onError: (e) => notify(e.message, { type: 'error', title: 'Action failed' }) });
   }
@@ -3414,21 +3381,19 @@
       (b.type ? ' type="' + b.type + '"' : ' type="button"') + (b.v != null ? ' data-v="' + b.v + '"' : '') + (b.focus ? ' autofocus' : '') + '>' + esc(b.label) + '</button>').join('') + '</div>';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Message boxes
-  |--------------------------------------------------------------------------
-  |
-  | Alert, confirm and prompt look and behave like a desktop's message box: a small window of its own with the
-  | app's name in a title bar (drag it by that bar), led by an icon for the kind of message (error, warning…) or
-  | the app's own, and the buttons in a footer. Asked for by an app, it belongs to that app's window: only that
-  | window is blocked (no dimming of the screen; the rest of the desktop stays usable), it sits over it, and a click
-  | on the blocked window brings it back with a flash and a sound. Asked for by the shell itself, it blocks the
-  | whole desktop as before.
-  |
-  */
+  /**
+   * Message boxes
+   *
+   * Alert, confirm and prompt look and behave like a desktop's message box: a small window of its own with the
+   * app's name in a title bar (drag it by that bar), led by an icon for the kind of message (error, warning…) or
+   * the app's own, and the buttons in a footer. Asked for by an app, it belongs to that app's window: only that
+   * window is blocked (no dimming of the screen; the rest of the desktop stays usable), it sits over it, and a click
+   * on the blocked window brings it back with a flash and a sound. Asked for by the shell itself, it blocks the
+   * whole desktop.
+   */
   const MSG_ICON = { error: 'status.error', warning: 'status.warning', info: 'status.info', question: 'status.question' };
   let msgAudio = null;
+
   /**
    * A short system sound: a low tone for errors and warnings, a soft one otherwise (and when a blocked window is
    * clicked).
@@ -3614,23 +3579,21 @@
     }, winId).then(() => true);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Printing (LiteLink)
-  |--------------------------------------------------------------------------
-  |
-  | On a LiteLink device that allows printing, apps print a PDF through LiteOS's own dialog (host.print, OS.print
-  | in the SDK): the device's printers, the options each one has, then LiteLink sends it. The device's queue covers
-  | the whole LiteLink session, which several LiteOS users can share one after another, so LiteOS remembers each
-  | user's own documents by the job ids it got back, and a user only ever sees and cancels those. Without LiteLink
-  | printing, print resolves to false and the app prints the way it always did (window.print()).
-  |
-  */
+  /**
+   * Printing (LiteLink)
+   *
+   * On a LiteLink device that allows printing, apps print a PDF through LiteOS's own dialog (host.print, OS.print
+   * in the SDK): the device's printers, the options each one has, then LiteLink sends it. The device's queue covers
+   * the whole LiteLink session, which several LiteOS users can share one after another, so LiteOS remembers each
+   * user's own documents by the job ids it got back, and a user only ever sees and cancels those. Without LiteLink
+   * printing, print resolves to false and the app prints the way it always did (window.print()).
+   */
   const canPrint = () => devHas('print');
   const jobsKey = () => 'los.print.' + (S.user ? S.user.username : '');
   function myJobs() { try { const l = JSON.parse(localStorage.getItem(jobsKey()) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
   function saveJobs(list) { try { localStorage.setItem(jobsKey(), JSON.stringify(list.slice(-50))); } catch (e) { /* storage blocked */ } }
   const forgetJob = (id) => saveJobs(myJobs().filter((x) => x.job !== id));
+
   /**
    * This user's documents still waiting or printing: [{ job, printer, title, state, message }], with the printer's
    * name as chosen. Those that finished while away are forgotten.
@@ -3649,6 +3612,7 @@
     if (!canPrint() || !myJobs().some((m) => m.job === job)) throw new Error('That document isn’t one of yours.');
     await DEV.ll.print.cancelJob(job);
   }
+
   /**
    * What happens to this user's documents after they're sent (the bridge's print-job events, started in
    * startDevice). Another user's, or one not LiteOS's, is left alone.
@@ -3662,6 +3626,7 @@
   }
 
   const isBlob = (x) => Object.prototype.toString.call(x) === '[object Blob]' || Object.prototype.toString.call(x) === '[object File]';
+
   /**
    * printDialog
    *
@@ -3783,28 +3748,23 @@
     }, 'dlg-wide pdlg');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | File picker
-  |--------------------------------------------------------------------------
-  */
-
   /**
    * USB drives of a LiteLink thin client (usb.js), shown in the picker's Places below the folders: none off a
    * LiteLink device or with USB drives off for the connection, so the picker is then as it always was.
    */
   const USB = window.LOS_usb || null;
   const isUsbPath = (p) => !!(USB && USB.isUsb(p));
+
   /** Open pickers' redraws, called when a drive is plugged in, pulled out or ejected. */
   const pickerDrives = new Set();
   if (USB) USB.onChange(() => pickerDrives.forEach((fn) => fn()));
 
-  /** Short date and time for the picker's Date modified column. */
   const fmtWhen = (ts) => {
     if (!ts) return '';
     const d = new Date(ts * 1000);
     return d.toLocaleDateString([], { year: 'numeric', month: 'numeric', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
+
   /** The Type column: "File folder", or the app that opens it ("Sheets file"), or the extension ("PNG file"). */
   const typeName = (e) => {
     if (e.type === 'dir') return 'File folder';
@@ -3896,6 +3856,7 @@
         .concat(sticks.map((d) => ({ name: d.name, path: d.path, type: 'dir', drive: 'place.removable' })));
       const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
       const subfolders = (list) => (list || []).filter((e) => e.type === 'dir' && !e.name.startsWith('.')).sort(byName);
+
       /** A folder's subfolders for the tree; one gone, or that can't be read, has nothing to open. */
       async function loadKids(p) {
         try { tree.kids.set(p, p === 'device:' ? driveEntries() : subfolders(isUsbPath(p) ? await USB.list(p) : await api('fs.list', undefined, { path: p }))); }
@@ -3930,6 +3891,7 @@
         else { tree.open.add(p); if (!tree.kids.has(p)) await loadKids(p); }
         drawSide();
       }
+
       /**
        * The USB drives under This PC, kept current while the picker is open (and no longer once it has closed). A
        * drive that went away while one of its folders is open goes back to Documents.
@@ -3947,6 +3909,7 @@
 
       let loadSeq = 0;
       let busyTimer = 0;
+
       /**
        * Open a folder. One that takes a moment to open: the pointer says it's working and a bar runs along the
        * address bar. If another folder was asked for meanwhile, this one is dropped; once loaded, its branch in the
@@ -3976,6 +3939,7 @@
           if (path !== '/') load('/', how); else list.innerHTML = '<div class="fdlg-empty">' + esc(e.message) + '</div>';
         }
       }
+
       /**
        * Draw the address crumbs (on a USB drive: "This PC › KINGSTON › Reports") and the list. A stick the connection
        * only lets LiteOS read gets no new folders, and nothing is saved there.
@@ -4013,6 +3977,7 @@
             '<span class="c sz">' + (e.type === 'dir' ? '' : esc(fmtSize(e.size))) + '</span></button>').join('')
           : '<div class="fdlg-empty">' + (q ? 'No items match your search.' : 'This folder is empty.') + '</div>';
       }
+
       /**
        * Select an item. It is marked in place, not redrawn: a redraw would swap the row under the pointer between
        * the clicks of a double-click.
@@ -4023,6 +3988,7 @@
         else if (en.type === 'file') nameInput.value = en.name;
         $$('[data-i]', list).forEach((r) => { const on = entries[+r.dataset.i] === en; r.classList.toggle('sel', on); r.setAttribute('aria-selected', on); });
       }
+
       /**
        * A full path typed in the name box ("/Documents/x.png"): go to its folder and take the name from there. The
        * folder is checked first, so a wrong path leaves the dialog where it is (load() falls back to My drive).
@@ -4038,6 +4004,7 @@
         nameInput.value = base;
         return base;
       }
+
       /**
        * The main button. Home and This PC aren't folders: pick one of theirs. A name typed with one of the other
        * formats' extensions saves in that format.
@@ -4078,6 +4045,7 @@
         }
         done(joinHere(cwd, name));
       }
+
       /** The dialog's buttons. A branch's arrow opens it, without going there. */
       box.addEventListener('click', async (e) => {
         const tw = e.target.closest('[data-tw]');
@@ -4096,6 +4064,7 @@
         else if (t.dataset.b === 'ok') ok();
         else if (t.dataset.b === 'type') typeMenu(t);
       });
+
       /**
        * The type box's list: the shell's own flyout, inside the dialog so it sits above it, at least as wide as the
        * box, the current type shown by its background (a combo box's list has no dot). Picking a save format changes
@@ -4117,6 +4086,7 @@
         const m = $('.fdlg-typemenu', box);
         if (m) { m.style.minWidth = r.width + 'px'; const cur = m.querySelectorAll('.menu-item')[typeAt]; if (cur) cur.classList.add('is-current'); }
       }
+
       /**
        * New folder, as in Explorer: made at once as "New folder" ("New folder (2)"…) with its name open for typing
        * over. A stick's folders can't be renamed (LiteLink has no rename yet): the new one is just selected. The name
@@ -4193,22 +4163,13 @@
     }, 'fdlg');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Lock & sign out
-  |--------------------------------------------------------------------------
-  |
-  | Locking: the server locks the session (the API refuses until unlocked, a reload lands on the lock page), and
-  | the lock page itself is shown in a frame over the open windows, so nothing is closed. It posts
-  | 'liteos-unlocked' once the password was right (resources/views/auth/unlocked.blade.php).
-  |
-  */
-
   /**
    * Whether this account can lock (OS.user.can.lock): the guest has no password to unlock with, so it signs out
    * instead.
    */
   function canLock() { return !S.user || !S.user.can || !!S.user.can.lock; }
+
+  /** Lock the screen (see above), or sign out for an account that can't lock. */
   async function lockScreen(alreadyLocked) {
     if (UI.lockShown) return;
     if (!canLock() && alreadyLocked !== true) { signOut(); return; }
@@ -4249,12 +4210,6 @@
     try { next = (await api('auth.logout', {})).next || next; } catch (e) { /* ignore */ }
     setTimeout(() => location.assign(next), 600);
   }
-
-  /*
-  |--------------------------------------------------------------------------
-  | Global events
-  |--------------------------------------------------------------------------
-  */
 
   /**
    * Clicks on the shell's own buttons. Desktop icons open on double-click. All apps keeps the height of the
@@ -4441,6 +4396,7 @@
   document.addEventListener('keyup', (e) => { if (e.key === 'Alt') switcherCommit(); });
   window.addEventListener('blur', () => { if (SW.open) switcherClose(); });
   let lastFramed = null;
+
   /**
    * A click anywhere in a window's page (a web page inside the Browser too, or an app without the SDK) moves focus
    * into that window's frame: bring it to the front. The browser only tells the frame that lost focus, so: the shell
@@ -4460,17 +4416,6 @@
   setInterval(raiseFramed, 250);
   window.addEventListener('resize', debounce(relayout, 60));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Immersive maximised windows
-  |--------------------------------------------------------------------------
-  |
-  | With the floating top bar and dock, a focused maximised window gets the whole screen: both bars slide away.
-  | They come back when the window is restored, loses focus, or the pointer touches the top or bottom edge of the
-  | screen.
-  |
-  */
-
   /**
    * Turn immersive mode on or off. The edge zones are thin strips above the windows layer, so they catch the
    * pointer even over app content.
@@ -4489,6 +4434,7 @@
   const peekAt = { top: 0, bottom: 0 };
   const PEEK_GRACE = 450;
   let peekTimer = 0;
+
   /**
    * A revealed bar hides again as soon as the pointer is on anything else, an app included: entering an app's frame
    * reaches the shell as one mouseover on the frame (after that the app keeps the events), so that single event has
@@ -4525,16 +4471,13 @@
     renderBars();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | App switcher
-  |--------------------------------------------------------------------------
-  |
-  | Alt+` (and Alt+Tab where the browser lets the page have it) shows the open windows, most recently used first.
-  | Keep Alt held and press again to move on (Shift goes back); let go of Alt to switch. Esc cancels. Apps forward
-  | these keys through the SDK.
-  |
-  */
+  /**
+   * App switcher
+   *
+   * Alt+` (and Alt+Tab where the browser lets the page have it) shows the open windows, most recently used first.
+   * Keep Alt held and press again to move on (Shift goes back); let go of Alt to switch. Esc cancels. Apps forward
+   * these keys through the SDK.
+   */
   const SW = { open: false, list: [], i: 0, el: null };
   function switcherKey(e) {
     if (!S.user || UI.lockShown) return false;
@@ -4544,6 +4487,7 @@
     switcherStep(e.shiftKey ? -1 : 1);
     return true;
   }
+
   /** Open the switcher or move along it. When nothing visible is focused, it starts on the latest window. */
   function switcherStep(dir) {
     if (!SW.open) {
@@ -4589,19 +4533,6 @@
 
   function debounce(fn, ms) { let t; return function (...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), ms); }; }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Tasks (OS.tasks in the SDK: System Monitor)
-  |--------------------------------------------------------------------------
-  |
-  | The open windows as apps see them, and whether each one's page still answers. While something watches (System
-  | Monitor is open), every started window is asked every 2 seconds over postMessage and the SDK in it answers; a
-  | window that hasn't answered for 5 seconds is not responding. Every window shares the desktop's page, so one busy
-  | with a long piece of work holds the whole desktop up while it lasts; what this finds is a page that no longer
-  | answers at all (it broke off while starting, or its page isn't a working app any more).
-  |
-  */
-
   /**
    * A window as apps see it. Its item is the file it was opened with, unless the app said otherwise; Files is
    * opened with a folder, never a file. A higher z is nearer the front.
@@ -4618,7 +4549,6 @@
     };
   }
   const taskList = () => [...wins.values()].map(taskInfo);
-  /** What LiteOS itself keeps running in the background of the desktop. */
   function taskServices() {
     const out = [];
     if (S.user) out.push({ id: 'reminders', name: 'Reminders', detail: 'Rings Clock’s alarms and timers, and Calendar’s reminders', since: TASKS.since });
@@ -4626,6 +4556,7 @@
     if (window.LOS_CONFIG.guest) out.push({ id: 'guest-drive', name: 'Guest drive', detail: 'Keeps the guest’s files in this browser', since: TASKS.since });
     return out;
   }
+
   /** Tell the watchers the windows changed (a listener whose window has closed is dropped). */
   function tasksChanged() {
     if (!TASKS.subs.size || TASKS.queued) return;
@@ -4639,6 +4570,7 @@
       if (!TASKS.subs.size) stopPings();
     }, 60);
   }
+
   /** Ask each started window whether it still answers (one not started, or still starting, has nothing to ask yet). */
   function pingWindows() {
     const now = Date.now();
@@ -4666,9 +4598,11 @@
       break;
     }
   });
+
   /** Someone is using the desktop: any key, click, scroll or move on it, or in an app (the SDK passes those on). */
   const inputSeen = () => { TASKS.input = Date.now(); };
   ['pointerdown', 'keydown', 'wheel', 'pointermove'].forEach((t) => document.addEventListener(t, inputSeen, { capture: true, passive: true }));
+
   /**
    * Before the screen locks or the session ends (the server refuses then): the usage recorder hands in its last
    * minute.
@@ -4690,18 +4624,17 @@
     if (MEDIA.delete(w.id)) mediaChanged();
   }
 
-  /** Ctrl+Shift+` or Ctrl+Shift+Esc, and the taskbar's menu. */
   function openMonitor() {
     if (!S.user || UI.lockShown || !window.LOS_app('monitor')) return;
     closePops(); hideMenu();
     openApp('monitor');
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Host API for apps
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Host API for apps
+   *
+   * window.LiteOSHost: windows, dialogs, media, tasks and print for apps.
+   */
   window.LiteOSHost = {
     api,
     get state() { return hostState(); },
@@ -4712,14 +4645,17 @@
     saveSettings,
     focusWindow(id) { const w = wins.get(id); if (w) focus(w); closePops(); hideMenu(); },
     focusChanged() { setTimeout(raiseFramed, 0); },
+
     /** Apps forward the switcher keys here (their key events don't reach the shell). */
     switcher: { key: (e) => switcherKey(e), release: () => switcherCommit(), get open() { return SW.open; } },
     win: {
       setTitle(id, t) { const w = wins.get(id); if (w) setTitle(w, t); },
       close(id) { const w = wins.get(id); if (w) closeWin(w, true); },
+
       /** Apps set their top-bar menus: [{ label, items: [{ label, icon, key, disabled, action } | 'sep'] }] */
       setMenus(id, menus) { const w = wins.get(id); if (w) { w.menus = Array.isArray(menus) ? menus : []; if (focusedId === id) renderBars(); } },
       setDirty(id, d) { const w = wins.get(id); if (w && w.dirty !== d) { w.dirty = d; setTitle(w, w.title); } },
+
       /** While the window is covered: what the app is doing (a line of text) and how far it has got (0–1, or none). */
       loading(id, text, progress) {
         const w = wins.get(id);
@@ -4729,10 +4665,13 @@
         clearTimeout(w.loadTimer);
         w.loadTimer = setTimeout(() => winLoaded(w), LOAD_WAIT);
       },
+
       /** The app is ready to be seen: the cover goes. */
       loaded(id) { const w = wins.get(id); if (w && w.covered) winLoaded(w); },
+
       /** What the app handed over before a reload (OS.win.keepState), given back once. */
       restored(id) { const w = wins.get(id); if (!w || !w.keep) return null; const k = w.keep; w.keep = null; return k; },
+
       /** F5 / Ctrl+R in an app: reload that app only, keeping its state. */
       async reload(id) {
         const w = wins.get(id);
@@ -4747,6 +4686,7 @@
         winLoading(w);
         w.iframe.src = w.app.entry + '?' + new URLSearchParams(Object.assign({}, w.args, { win: w.id }));
       },
+
       /**
        * Custom title bars: the app reports pointer positions in screen coordinates while the user drags its own
        * title area (its document keeps the pointer captured). They become shell positions from where the drag
@@ -4775,9 +4715,11 @@
         d.s.end();
       },
       toggleMax(id) { const w = wins.get(id); if (w) toggleMax(w); },
+
       /** Compact view: small and above the other windows (width and height of the compact window), or back. */
       compact(id, on, width, height) { const w = wins.get(id); if (w) compactWin(w, !!on, width, height); },
       isCompact(id) { const w = wins.get(id); return !!(w && w.compact); },
+
       /**
        * The app asks for another size (Screenshot's settings need more room): kept from its top left, inside the
        * screen, never below its smallest. A maximised or snapped window stays as it is.
@@ -4795,11 +4737,14 @@
         w.rect = clampRect(r);
         applyRect(w);
       },
+
       /** A single-window app opened again with arguments: fn(args) gets them instead of the page reloading. */
       onArgs(id, fn) { const w = wins.get(id); if (w) w.onArgs = typeof fn === 'function' ? fn : null; },
+
       /** Screenshot: its own window stays out of the picture while one is taken (it keeps its place). */
       hide(id, on) { const w = wins.get(id); if (w) w.el.style.visibility = on ? 'hidden' : ''; },
       isMax(id) { const w = wins.get(id); return !!(w && w.max); },
+
       /**
        * What the window has open, for usage: { kind: 'file', name: path } or { kind: 'site', name: domain }, or
        * null.
@@ -4819,12 +4764,15 @@
       prompt: (o, winId) => promptDialog(o || {}, winId),
       alert: (o, winId) => alertDialog(o || {}, winId),
     },
+
     /** What a window plays (sdk.js reports it): info { playing, title, artist, artwork, canNext, canPrev } or null. */
     media: { report: (winId, info, ctl) => mediaReport(winId, info, ctl), list: () => mediaList().map((m) => ({ winId: m.winId, title: mediaTitle(m), playing: !!m.playing })) },
+
     /** OS.tasks: the open windows, and switching to, closing and ending them. */
     tasks: {
       list: () => taskList(),
       services: () => taskServices(),
+
       /** fn(list) on every change, from the window winId (dropped when it closes). Returns the way to stop. */
       subscribe(fn, winId) {
         TASKS.subs.set(fn, winId || null);
@@ -4832,20 +4780,26 @@
         return () => { TASKS.subs.delete(fn); if (!TASKS.subs.size) stopPings(); };
       },
       focus(id) { const w = wins.get(id); if (!w) return false; closePops(); hideMenu(); if (w.min) restore(w); else focus(w); return true; },
+
       /** As its own close button: asks first about unsaved changes. -> whether it closed */
       close(id) { const w = wins.get(id); return w ? closeWin(w) : Promise.resolve(false); },
+
       /** Closes it without asking (the app has asked the person first). */
       end(id) { const w = wins.get(id); return w ? closeWin(w, true) : Promise.resolve(false); },
       openMonitor: () => openMonitor(),
+
       /** How long since anyone used the desktop (ms). */
       idle: () => Date.now() - TASKS.input,
+
       /** An app's page saw input: someone is using the desktop. */
       input: () => inputSeen(),
       locked: () => !!UI.lockShown,
+
       /** fn runs (and is waited for, briefly) before the screen locks or the session ends. */
       beforeLeaving(fn) { TASKS.leave.add(fn); return () => TASKS.leave.delete(fn); },
     },
     get csrf() { return S.csrf; },
+
     /** Printing on a LiteLink device (OS.print in the SDK): available() waits for the device to answer. */
     print: {
       available: async () => { if (DEV.readyP) await DEV.readyP; return canPrint(); },
@@ -4853,6 +4807,7 @@
       jobs: () => printJobs(),
       cancel: (job) => cancelPrintJob(job),
     },
+
     /** Admin/user changes made in Settings (e.g. display name) refresh shell state. */
     refreshUser(user) { if (user) { S.user = Object.assign({}, S.user, user); renderBars(); } },
     refreshSystem(sys) { if (sys) { S.system = Object.assign({}, S.system, sys); renderBars(); } },

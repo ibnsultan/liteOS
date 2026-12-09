@@ -1,16 +1,13 @@
-/*
-|--------------------------------------------------------------------------
-| PDF Viewer's Organise view
-|--------------------------------------------------------------------------
-|
-| All the pages as a grid, to select, drag into a new order, rotate, delete, insert (blank pages, pages from another
-| PDF, pictures), extract and split; and the two ways in from the hub that start empty: Combine files and Pictures to
-| PDF. Thumbnails are drawn with pdf.js; the new file is written with pdf-lib (MIT, vendored by `npm run vendor`,
-| loaded the first time it's needed).
-|
-| window.PVOrganize(ctx) is called by app.js with what it shares (see `ctx` there) and returns { open(mode) }.
-|
-*/
+/**
+ * PDF Viewer's Organise view
+ *
+ * All the pages as a grid, to select, drag into a new order, rotate, delete, insert (blank pages, pages from another
+ * PDF, pictures), extract and split; and the two ways in from the hub that start empty: Combine files and Pictures to
+ * PDF. Thumbnails are drawn with pdf.js; the new file is written with pdf-lib (MIT, vendored by `npm run vendor`,
+ * loaded the first time it's needed).
+ *
+ * window.PVOrganize(ctx) is called by app.js with what it shares (see `ctx` there) and returns { open(mode) }.
+ */
 window.PVOrganize = function (ctx) {
   'use strict';
 
@@ -22,21 +19,22 @@ window.PVOrganize = function (ctx) {
 
   /** { kind: 'pdf', name, pjs (pdf.js document), current, bytes? } | { kind: 'image', name, blob, url } */
   let sources = [];
+
   /** { key, src, index (pdf), kind: 'pdf' | 'image' | 'blank', rot, ratio } */
   let pages = [];
   let selected = new Set();
-  /** The tile Shift+click selects from. */
   let anchor = null;
   let changed = false;
+
   /** 'arrange' (the open PDF) | 'combine' | 'pictures' */
   let mode = 'arrange';
   let nextKey = 1;
 
-  /*
-  |--------------------------------------------------------------------------
-  | Opening and closing
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Opening and closing
+   *
+   * Opening for this PDF, Combine or Pictures, and asking before leaving.
+   */
   async function open(m) {
     mode = m;
     sources = [];
@@ -55,6 +53,7 @@ window.PVOrganize = function (ctx) {
     if (m === 'combine') addPdf();
     else if (m === 'pictures') addPictures();
   }
+
   /** pdf-lib can't rewrite a protected PDF, and some PDFs forbid rearranging their pages. */
   async function canAssemble() {
     try {
@@ -129,6 +128,7 @@ window.PVOrganize = function (ctx) {
     view.querySelector('[data-org="copy"]').disabled = !n;
     view.querySelector('[data-org="save"]').textContent = mode === 'arrange' && ctx.current.path ? 'Save' : 'Save as…';
   }
+
   /** A page turned on its side is shrunk so it still fits its tile. */
   function turn(p) {
     const r = p.ratio || 1.414;
@@ -156,11 +156,11 @@ window.PVOrganize = function (ctx) {
     } catch (e) { tile.dataset.drawn = ''; }
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Selecting
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Selecting
+   *
+   * Click, Ctrl and Shift picks, and keys to select, move, rotate, delete.
+   */
   grid.addEventListener('click', (e) => {
     const b = e.target.closest('.pv-opage');
     if (!b) { if (e.target === grid) { selected.clear(); render(); } return; }
@@ -184,6 +184,7 @@ window.PVOrganize = function (ctx) {
     const b = grid.querySelector('.pv-opage[data-key="' + key + '"]');
     if (b) b.focus({ preventScroll: false });
   }
+
   /** Ctrl+arrow moves the selected pages. */
   view.addEventListener('keydown', (e) => {
     if (view.hidden || (e.target.closest && e.target.closest('input, dialog'))) return;
@@ -210,11 +211,11 @@ window.PVOrganize = function (ctx) {
     keepFocus(key);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dragging pages (and dropping files in)
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Dragging pages (and dropping files in)
+   *
+   * Dragging pages to a new place, and dropping in PDFs and pictures.
+   */
   let dragKeys = null;
   grid.addEventListener('dragstart', (e) => {
     const b = e.target.closest('.pv-opage');
@@ -245,6 +246,7 @@ window.PVOrganize = function (ctx) {
     const tiles = grid.querySelectorAll('.pv-otile');
     if (i < tiles.length) tiles[i].classList.add('mark-before'); else if (tiles.length) tiles[tiles.length - 1].classList.add('mark-after');
   });
+
   /** PDFs and pictures dropped from this device go in where they're dropped. */
   grid.addEventListener('drop', async (e) => {
     e.preventDefault();
@@ -259,6 +261,7 @@ window.PVOrganize = function (ctx) {
       else if (/^image\//.test(f.type)) at = insertImage(f, f.name, at);
     }
   });
+
   /** Move pages (by key) so they start at position `to` (counted before the move). */
   function move(keys, to) {
     const moving = pages.filter((p) => keys.includes(p.key));
@@ -269,11 +272,11 @@ window.PVOrganize = function (ctx) {
     changed = true;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The commands
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * The commands
+   *
+   * Rotate, delete, and inserting blank pages, pages from a PDF or pictures.
+   */
   function rotate(by) {
     if (!selected.size) return;
     pages.forEach((p) => { if (selected.has(p.key)) p.rot = (p.rot + by + 360) % 360; });
@@ -288,6 +291,7 @@ window.PVOrganize = function (ctx) {
     changed = true;
     render();
   }
+
   /** Where inserted pages go: after the last selected page, else at the end. */
   function insertAt() {
     let at = pages.length;
@@ -337,6 +341,7 @@ window.PVOrganize = function (ctx) {
       insertImage(blob, U.basename(path), insertAt());
     } catch (e) { OS.notify('That picture couldn’t be added.', 'error'); }
   }
+
   /** The tile takes the shape the page will have: A4 turned to suit the picture, as build() makes it. */
   function insertImage(blob, name, at) {
     sources.push({ kind: 'image', name, blob, url: URL.createObjectURL(blob) });
@@ -352,11 +357,11 @@ window.PVOrganize = function (ctx) {
     return at + 1;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Writing PDFs
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Writing PDFs
+   *
+   * Building the new PDF with pdf-lib, then save, save a copy, extract, split.
+   */
   async function pdfLib() {
     if (window.PDFLib) return window.PDFLib;
     await new Promise((resolve, reject) => {
@@ -368,6 +373,7 @@ window.PVOrganize = function (ctx) {
     });
     return window.PDFLib;
   }
+
   /** A picture as PNG or JPEG bytes pdf-lib can embed (other kinds go through a canvas). */
   async function imageBytes(blob) {
     if (blob.type === 'image/jpeg' || blob.type === 'image/png') return { bytes: new Uint8Array(await blob.arrayBuffer()), png: blob.type === 'image/png' };
@@ -378,6 +384,7 @@ window.PVOrganize = function (ctx) {
     const png = await new Promise((r) => c.toBlob(r, 'image/png'));
     return { bytes: new Uint8Array(await png.arrayBuffer()), png: true };
   }
+
   /**
    * A new PDF of these pages, in this order, with their rotations. A picture gets an A4 page turned to suit it, the
    * picture fitted inside a margin.
@@ -567,6 +574,7 @@ window.PVOrganize = function (ctx) {
       }
       return written;
     });
+
     /** The folder by its name, as LiteOS shows places (never a path). */
     if (done) OS.notify(done.length + ' PDFs were saved in “' + (dir === '/' ? 'My drive' : ctx.U.basename(dir)) + '”.', { title: 'Split done', actions: [{ label: 'Show in Files', action: () => OS.open('files', { path: dir }) }] });
   }

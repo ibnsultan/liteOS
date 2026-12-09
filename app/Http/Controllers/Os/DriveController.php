@@ -128,7 +128,8 @@ class DriveController extends Controller
     public function copy(Request $request): JsonResponse
     {
         $this->ownOnly($request);
-        /** from: copying out of another account's drive into this one's dest. */
+
+        /** With from: copying out of another account's drive into this one's dest. */
         if ($request->filled('from')) {
             $owner = OtherDrives::owner($request->user(), (string) $request->input('from'));
             $paths = $this->paths($request);

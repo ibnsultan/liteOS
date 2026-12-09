@@ -1,13 +1,11 @@
-/*
-|--------------------------------------------------------------------------
-| Code's terminal
-|--------------------------------------------------------------------------
-|
-| The LiteOS shell (assets/js/shell/shell.js, shared with the Terminal app) kept inside the project folder: its file
-| commands go through the same SDK calls as the explorer, open puts a file in a tab, and run refreshes the live
-| preview. Nothing typed here runs on the host.
-|
-*/
+/**
+ * Code's terminal
+ *
+ * The LiteOS shell (assets/js/shell/shell.js, shared with the Terminal app) kept inside the project folder: its file
+ * commands go through the same SDK calls as the explorer, open puts a file in a tab, run refreshes the live preview,
+ * and python and php run Python and PHP in the browser (the shared runners, assets/js/python/ and assets/js/php/).
+ * Nothing typed here runs on the host.
+ */
 (function () {
   'use strict';
 

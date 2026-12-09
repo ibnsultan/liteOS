@@ -6,13 +6,17 @@ use App\Support\PublicAddress;
 use Closure;
 use Illuminate\Support\Str;
 
-// One GET to the web on a user's behalf, shared by downloads, frame checks and the stream relay (the MVP's curl code
-// in lib/net.php and lib/stream.php). Redirects are followed here one hop at a time, so every hop passes
-// PublicAddress: public IPs only, pinned for the request with curl's resolve list.
-//
-// curl is driven through curl_multi so open() returns as soon as the headers are in and the body is read as it
-// arrives (WebTransfer::chunks). Laravel's HTTP client can't do that with the address pinned: Guzzle's curl handler
-// buffers the whole body first, and its stream handler can't pin. Tests swap the network out with fake().
+/**
+ * WebClient
+ *
+ * One GET to the web on a user's behalf, shared by downloads, frame checks and the stream relay. Redirects are
+ * followed here one hop at a time, so every hop passes PublicAddress: public IPs only, pinned for the request with
+ * curl's resolve list.
+ *
+ * curl is driven through curl_multi so open() returns as soon as the headers are in and the body is read as it
+ * arrives (WebTransfer::chunks). Laravel's HTTP client can't do that with the address pinned: Guzzle's curl handler
+ * buffers the whole body first, and its stream handler can't pin. Tests swap the network out with fake().
+ */
 class WebClient
 {
     /** @var array<string, array{0: int, 1: array<string, string>, 2: string}|Closure>|null */
@@ -45,6 +49,10 @@ class WebClient
         abort(502, 'That address redirects too many times.');
     }
 
+    /**
+     * Runs the request through curl_multi. A new status line (a new response after 100 Continue) starts the headers
+     * over; the pump runs curl until it has more to give and answers false once the transfer is over.
+     */
     private function curlTransfer(PublicAddress $address, array $headers, array $timeouts): WebTransfer
     {
         $status = 0;
@@ -65,7 +73,7 @@ class WebClient
             CURLOPT_ENCODING => '',
             CURLOPT_HEADERFUNCTION => function ($ch, string $line) use (&$status, &$received, &$headersDone) {
                 if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
-                    $status = (int) $m[1]; // a new response (after 100 Continue): start over
+                    $status = (int) $m[1];
                     $received = [];
                 } elseif (trim($line) === '') {
                     $headersDone = true;
@@ -90,7 +98,6 @@ class WebClient
         $multi = curl_multi_init();
         curl_multi_add_handle($multi, $ch);
 
-        // runs curl until it has more to give; false once the transfer is over
         $pump = function () use ($multi): bool {
             curl_multi_exec($multi, $running);
             if ($running) {
@@ -138,8 +145,6 @@ class WebClient
 
         return new WebTransfer($address->url, $status, $received, $body, $close);
     }
-
-    // ------------------------------------------------------------ tests
 
     /**
      * Answers requests from a list instead of the network: [url pattern => [status, headers, body]] or a closure

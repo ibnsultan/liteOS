@@ -1,16 +1,14 @@
-/*
-|--------------------------------------------------------------------------
-| Terminal
-|--------------------------------------------------------------------------
-|
-| A terminal for the files on the user's drive: the LiteOS shell (assets/js/shell/shell.js, shared with Code) in
-| tabs in the title bar, each starting in the home folder (the drive's top, shown as the user's name). Its commands go through the SDK
-| as Files does; nothing typed runs on the server or the device. The history is one list for every tab (Up and Down,
-| Ctrl+R to search it), kept with the text size and the scrollback in /.apps/terminal/. Opened from Files' Open in
-| Terminal it starts a tab in that folder. Each new tab first runs the start-up file, /.apps/terminal/startup.sh, if
-| there is one (aliases and variables, as a .bashrc); File › Edit start-up file makes it and opens it.
-|
-*/
+/**
+ * Terminal
+ *
+ * A terminal for the files on the user's drive: the LiteOS shell (assets/js/shell/shell.js, shared with Code) in tabs
+ * in the title bar, each starting in the home folder (the drive's top, shown as the user's name). Its commands go
+ * through the SDK as Files does; nothing typed runs on the server or the device. The history is one list for every
+ * tab (Up and Down, Ctrl+R to search it), kept with the text size and the scrollback in /.apps/terminal/. Opened from
+ * Files' Open in Terminal it starts a tab in that folder. Each new tab first runs the start-up file,
+ * /.apps/terminal/startup.sh, if there is one (aliases and variables, as a .bashrc); File › Edit start-up file makes
+ * it and opens it.
+ */
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -50,11 +48,11 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion(tabsEl, (t) => t === tabsEl);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Kept on the drive: the history, the text size, the scrollback
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Kept on the drive: the history, the text size, the scrollback
+   *
+   * Read at start, and written back to files in the app's folder under /.apps.
+   */
   async function ensureDir() {
     for (const d of ['/.apps', DIR]) { try { await OS.fs.mkdir(d); } catch (e) { /* there */ } }
   }
@@ -78,27 +76,27 @@ LiteOS.ready((OS) => {
   let histTimer = 0;
   const writeHistory = () => writeFile(HISTORY, history.slice(-1000).join('\n') + '\n');
   function saveHistory() { clearTimeout(histTimer); histTimer = setTimeout(() => { histTimer = 0; writeHistory(); }, 800); }
+
   /** A line not yet written when the window closes or reloads is written then. */
   window.addEventListener('pagehide', () => { if (histTimer) { clearTimeout(histTimer); histTimer = 0; writeHistory(); } });
   function saveSettings() { writeFile(SETTINGS, JSON.stringify(set)); }
   function applySize() { document.documentElement.style.setProperty('--tm-size', set.size + 'px'); }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Tabs: one shell each
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Tabs: one shell each
+   *
+   * A tab is named after its folder; the drive's top goes by the user's name.
+   */
   const userName = () => (OS.user && (OS.user.username || OS.user.name)) || 'My Drive';
   const nameOf = (cwd) => (!cwd || cwd === '/' ? userName() : cwd.split('/').pop().replace(/^~/, ''));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Other accounts' drives (administrators, when Settings allows it)
-  |--------------------------------------------------------------------------
-  | Inside the shell another account's drive is the folder /~sam (cd ~sam, ls ~sam/Documents); at the SDK it is
-  | "user:sam:/..." (OS.fs reads it with owner set and refuses every change). The prompt names whose drive it is, in
-  | its own colour.
-  */
+  /**
+   * Other accounts' drives (administrators, when Settings allows it)
+   *
+   * Inside the shell another account's drive is the folder /~sam (cd ~sam, ls ~sam/Documents); at the SDK it is
+   * "user:sam:/..." (OS.fs reads it with owner set and refuses every change). The prompt names whose drive it is, in
+   * its own colour.
+   */
   const OTHER_DIR = /^\/~([A-Za-z0-9._-]+)(\/.*)?$/;
   const toOs = (p) => {
     const m = OTHER_DIR.exec(String(p));
@@ -126,6 +124,7 @@ LiteOS.ready((OS) => {
     upload: (dir, files) => OS.fs.upload(toOs(dir), files).then(many),
     usage: () => OS.fs.usage(),
     trash: OS.fs.trash,
+
     /** A path in here as the SDK knows it (launch hands it to an app). */
     osPath: toOs,
   };
@@ -136,6 +135,7 @@ LiteOS.ready((OS) => {
     if (!owners) { try { owners = await OS.fs.owners(); } catch (e) { owners = []; } }
     return owners.map((u) => u.username);
   }
+
   /** ~ is your home (the drive's top), ~/x in it; ~sam is Sam's drive, ~sam/x in it. */
   function tilde(word) {
     const m = /^~([A-Za-z0-9._-]*)(\/.*)?$/.exec(word);
@@ -148,7 +148,6 @@ LiteOS.ready((OS) => {
     if (m) return m[1] + (m[2] || '');
     return userName() + (cwd && cwd !== '/' ? cwd : '');
   }
-  /** users: the accounts whose drives you may open, and how. */
   async function usersCommand(args, shell) {
     if (!mayOpenOthers()) {
       shell.print(OS.user && OS.user.can && OS.user.can.admin ? 'Opening other accounts’ files is turned off. Turn it on in Settings › Accounts.' : 'Only an administrator can open other accounts’ files.', 'sys');
@@ -175,6 +174,12 @@ LiteOS.ready((OS) => {
     body.appendChild(el);
     t.el = el;
     t.input = $('input', el);
+
+    /**
+     * The tab's shell, over the drive and other accounts' drives (FS), with Terminal's own commands in extra.
+     *
+     * - extra.composer: Composer's downloads go through the server's package relay.
+     */
     t.shell = window.LOS_shell.create({
       OS: Object.assign({}, OS, { fs: FS }),
       el,
@@ -184,7 +189,8 @@ LiteOS.ready((OS) => {
       prompt: $('.prompt', el),
       scroller: $('.tm-scroll', el),
       root: () => '/',
-      /** The drive's top is shown as the user's name: abdul $, abdul/Documents $; another's as theirs, sam/Documents $. */
+
+      /** The drive's top is shown as the user's name: sam $, sam/Documents $; another's as theirs, alex/Documents $. */
       rootLabel: () => userName(),
       promptLabel: promptOf,
       tilde,
@@ -209,6 +215,7 @@ LiteOS.ready((OS) => {
       onSearch: () => openSearch(),
     });
     t.shell.refresh();
+
     /** The tab goes to its folder first, then runs the start-up file (read afresh, so changes reach the next tab). */
     const there = dir && dir !== '/' ? t.shell.chdir(dir).then((ok) => { if (!ok) t.shell.print('“' + dir + '” isn’t there any more; this tab starts in your home folder.', 'sys', true); }) : Promise.resolve();
     there.then(() => OS.fs.read(STARTUP, { track: false })).then((r) => t.shell.runQuiet(String(r.content || ''), 'startup.sh'), () => { /* no start-up file */ });
@@ -251,11 +258,11 @@ LiteOS.ready((OS) => {
   });
   tabsEl.addEventListener('auxclick', (e) => { const tab = e.target.closest('[data-tab]'); if (tab && e.button === 1) closeTab(tabs.find((t) => t.id === +tab.dataset.tab)); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Ctrl+R: the history searched from the latest back, in a strip at the bottom
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Ctrl+R: the history searched from the latest back, in a strip at the bottom
+   *
+   * Ctrl+R again steps older; Enter runs the match, an arrow or Tab edits it.
+   */
   const strip = $('#search');
   const sIn = $('#searchInput');
   const sHit = $('#searchHit');
@@ -275,6 +282,7 @@ LiteOS.ready((OS) => {
     sMatch = -1;
     if (focus !== false && active) active.input.focus();
   }
+
   /** The latest line before sFrom holding what's typed (older: the one before the match shown). */
   function findHit(older) {
     const q = sIn.value;
@@ -303,11 +311,11 @@ LiteOS.ready((OS) => {
     }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Copy and paste, text size, scrollback, menus and keys
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Copy and paste, text size, scrollback, menus and keys
+   *
+   * One-line paste, the start-up file, the File, Edit and View menus, the keys.
+   */
   function copySelection() {
     const s = String(window.getSelection() || '') || (active && active.input.value.slice(active.input.selectionStart, active.input.selectionEnd));
     if (s) navigator.clipboard.writeText(s).catch(() => OS.notify('The clipboard couldn’t be reached.', { type: 'error', title: 'Couldn’t copy' }));
@@ -331,6 +339,7 @@ LiteOS.ready((OS) => {
     setMenus();
   }
   function scrollback(n) { set.scrollback = n; saveSettings(); setMenus(); }
+
   /** The start-up file, made with a few commented examples the first time, opened in its app. */
   async function editStartup() {
     try { await OS.fs.stat(STARTUP); } catch (e) {
@@ -365,6 +374,11 @@ LiteOS.ready((OS) => {
       ] },
     ]);
   }
+
+  /**
+   * The window's keys: tabs, copy and paste, text size, and Ctrl+L, which clears the tab from anywhere in the window,
+   * not only from its line (else the browser takes it for its address bar).
+   */
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (e.ctrlKey && e.shiftKey && k === 't') { e.preventDefault(); newTab(active ? active.cwd : '/'); }
@@ -377,11 +391,11 @@ LiteOS.ready((OS) => {
     else if (e.ctrlKey && k === 'tab' && tabs.length > 1) { e.preventDefault(); const i = tabs.indexOf(active); show(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]); }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Starting: the tabs open before a restart, or one in the folder asked for
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Starting: the tabs open before a restart, or one in the folder asked for
+   *
+   * Brings back up to 12 tabs by folder, else opens one where the app was sent.
+   */
   OS.win.keepState(() => ({ tabs: tabs.map((t) => t.cwd), at: tabs.indexOf(active) }));
   const isDir = (a) => a && typeof a.path === 'string' && (a.path.startsWith('/') || !!OS.fs.otherOf(a.path));
   OS.win.onArgs((a) => { if (isDir(a)) newTab(a.path); });

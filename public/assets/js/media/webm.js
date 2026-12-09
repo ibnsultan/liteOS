@@ -1,13 +1,10 @@
-/*
-|--------------------------------------------------------------------------
-| WebM length
-|--------------------------------------------------------------------------
-|
-| The browser's MediaRecorder writes WebM as it goes, so the file has no length in it and players can't seek it until
-| it has played through. LOS_webmDuration(blob, ms) writes the length in (the same code as the desktop's screen
-| recordings in capture.js). Loaded by apps that record: Sound Recorder.
-|
-*/
+/**
+ * WebM length
+ *
+ * The browser's MediaRecorder writes WebM as it goes, so the file has no length in it and players can't seek it until
+ * it has played through. LOS_webmDuration(blob, ms) writes the length in (the same code as the desktop's screen
+ * recordings in capture.js). Loaded by apps that record: Sound Recorder.
+ */
 (function () {
   'use strict';
 

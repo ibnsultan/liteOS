@@ -6,11 +6,16 @@
 (function () {
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-  // a role ("glass.power") is a system icon from the icon set; a plain name is a glyph (arrows, marks)
+
+  /** A role ("glass.power") is a system icon from the icon set; a plain name is a glyph (arrows, marks). */
   const ICON = (n, s) => (n.includes('.') ? window.LOS_sysGlyph(n, s) : window.LOS_icon(n, s));
   const embedded = document.body.classList.contains('embedded');
 
-  // ------------------------------------------------------------ icons and wallpaper
+  /**
+   * Icons and wallpaper
+   *
+   * Swaps data-icon placeholders for icons and paints data-wall wallpapers.
+   */
   function icons(scope) { $$('[data-icon]', scope).forEach((i) => { i.outerHTML = ICON(i.dataset.icon, +i.dataset.size || 16); }); }
   icons();
   $$('[data-wall]').forEach((el) => {
@@ -18,7 +23,11 @@
     el.style.background = w.css;
   });
 
-  // ------------------------------------------------------------ clock
+  /**
+   * Clock
+   *
+   * Fills data-clock elements with the time or the date, every ten seconds.
+   */
   function tick() {
     const d = new Date();
     $$('[data-clock]').forEach((n) => {
@@ -29,8 +38,11 @@
   tick();
   setInterval(tick, 10000);
 
-  // ------------------------------------------------------------ boot screen
-  // The kite draws in full on the first page of a visit; the pages after it (sign-in → desktop) only fade.
+  /**
+   * Boot screen
+   *
+   * The kite draws in full on the first page of a visit; the pages after it (sign-in → desktop) only fade.
+   */
   const boot = $('#boot');
   if (boot) {
     let seen = false;
@@ -52,10 +64,15 @@
       if (go) { go.disabled = true; go.innerHTML = '<span class="g-spin"></span>'; }
     });
   });
-  // a wrong password shakes the field; let the animation run again on the next try
+
+  /** A wrong password shakes the field; let the animation run again on the next try. */
   $$('.g-field.shake').forEach((f) => f.addEventListener('animationend', () => f.classList.remove('shake'), { once: true }));
 
-  // ------------------------------------------------------------ corner buttons
+  /**
+   * Corner buttons
+   *
+   * The accessibility, language and power menus, with the device's own actions.
+   */
   const screen = $('.lock, .oobe');
   const A11Y_KEY = 'los_auth_a11y';
   const a11y = () => { try { return JSON.parse(localStorage.getItem(A11Y_KEY) || '{}') || {}; } catch (e) { return {}; } };
@@ -75,8 +92,11 @@
     note.t = setTimeout(() => n.remove(), 5000);
   }
 
-  // The device's own End session, Restart and Shut down: only when LiteOS runs on a LiteLink device that allows them
-  // (window.LiteLink, docs/litelink-integration.md). Anywhere else they aren't in the menu and nothing calls LiteLink.
+  /**
+   * The device's own End session, Restart and Shut down: only when LiteOS runs on a LiteLink device that allows them
+   * (window.LiteLink, the device bridge; see docs/apps/development/litelink.md). Anywhere else they aren't in the menu
+   * and nothing calls LiteLink.
+   */
   const LL = typeof window.LiteLink === 'object' && window.LiteLink && window.LiteLink.version >= 1 ? window.LiteLink : null;
   let devCaps = null;
   if (LL) Promise.resolve(LL.ready).then((c) => { devCaps = c || null; }, () => {});

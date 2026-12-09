@@ -44,12 +44,11 @@ class WebTest extends TestCase
         parent::tearDown();
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Downloads
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * Downloads
+     *
+     * Saving a web file to Downloads: names, redirects, local addresses.
+     */
     public function test_a_download_is_saved_into_downloads_under_the_name_the_site_gives(): void
     {
         WebClient::fake(['files.example.com/*' => [200, [
@@ -155,12 +154,11 @@ class WebTest extends TestCase
             ->assertJsonPath('message', 'The website answered with an error (404).');
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Frame check
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * Frame check
+     *
+     * Framing rules, files versus pages, JSON, save names and bot checks.
+     */
     public function test_the_frame_check_reads_the_pages_framing_rules(): void
     {
         WebClient::fake([
@@ -243,12 +241,11 @@ class WebTest extends TestCase
             ->assertExactJson(['success' => true, 'message' => '', 'result' => ['blocked' => false, 'checked' => false]]);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Stream relay
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * Stream relay
+     *
+     * Signed links relaying playlists and media ranges, inert on the origin.
+     */
     public function test_signed_links_relay_playlists_with_every_address_rewritten(): void
     {
         WebClient::fake(['tv.example.com/*' => [
@@ -320,12 +317,6 @@ class WebTest extends TestCase
                 ->assertHeader('X-Content-Type-Options', 'nosniff');
         }
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Limits per account
-    |--------------------------------------------------------------------------
-    */
 
     /**
      * Each limit runs out for this account, while another account still has its own allowance.

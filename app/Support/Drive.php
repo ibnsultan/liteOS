@@ -43,12 +43,6 @@ class Drive
         File::ensureDirectoryExists($this->root, 0775);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | By Username
-    |--------------------------------------------------------------------------
-    */
-
     /**
      * The absolute path of a user's drive. Usernames are validated before they reach here (App\Support\Accounts), so
      * they can't step outside the disk.
@@ -127,12 +121,6 @@ class Drive
         return $bytes;
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Paths
-    |--------------------------------------------------------------------------
-    */
-
     /**
      * A browser path normalised to "/a/b/c": no empty or "." parts, and never "..".
      */
@@ -210,12 +198,6 @@ class Drive
 
         return rtrim($dir, '/').'/'.$candidate;
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Reading
-    |--------------------------------------------------------------------------
-    */
 
     /**
      * An item as the apps see it (the MVP's keys).
@@ -360,12 +342,6 @@ class Drive
 
         return '/'.$icons[0];
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Changing
-    |--------------------------------------------------------------------------
-    */
 
     /**
      * Stops a change that would take the user over their storage quota.

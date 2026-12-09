@@ -10,19 +10,33 @@ LiteOS.ready((OS) => {
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
 
-  // ------------------------------------------------------------------ policy limits
-  const PLAIN_ABOVE = 2 * 1024 * 1024; // above this: editing without highlighting
-  const MAX_OPEN = 8 * 1024 * 1024; // the drive's own read limit; bigger files are refused
-  const MAX_IMAGE = 5 * 1024 * 1024; // images inlined into the preview
+  /**
+   * Policy limits
+   *
+   * Above this: editing without highlighting.
+   */
+  const PLAIN_ABOVE = 2 * 1024 * 1024;
+
+  /** The drive's own read limit; bigger files are refused. */
+  const MAX_OPEN = 8 * 1024 * 1024;
+
+  /** Images inlined into the preview. */
+  const MAX_IMAGE = 5 * 1024 * 1024;
   const MAX_SEARCH_FILE = 2 * 1024 * 1024;
   const MAX_WALK = 5000;
   const CON_MAX_LINES = 500;
   const CON_MAX_TEXT = 5000;
-  const CON_RATE = 200; // distinct console messages per second before extra ones are dropped
+
+  /** Distinct console messages per second before extra ones are dropped. */
+  const CON_RATE = 200;
   const BINARY = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'mp4', 'webm', 'ogv', 'mov', 'm4v', 'mp3', 'wav', 'ogg', 'oga', 'm4a', 'flac', 'aac',
     'pdf', 'zip', 'rar', '7z', 'gz', 'ldoc', 'lsheet', 'lslides', 'exe', 'woff', 'woff2', 'ttf', 'otf'];
 
-  // ------------------------------------------------------------------ icons
+  /**
+   * Icons
+   *
+   * Line icons Code adds to the OS set, painted into data-icon elements.
+   */
   const EXTRA_ICONS = {
     files: 'M8 3h7l4 4v11a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 18V4.5A1.5 1.5 0 0 1 8 3z M15 3v4h4 M3.5 7.5v12A1.5 1.5 0 0 0 5 21h9',
     newFile: 'M14 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V7z M14 3v4h4 M12 11v6 M9 14h6',
@@ -51,7 +65,11 @@ LiteOS.ready((OS) => {
   }
   paintIcons();
 
-  // ------------------------------------------------------------------ preferences (this user, this browser)
+  /**
+   * Preferences (this user, this browser)
+   *
+   * Font size, wrap, indent, preview and pane sizes, in localStorage.
+   */
   const PREF_KEY = 'liteos.code.prefs.' + ((OS.user && OS.user.username) || 'guest');
   const prefs = Object.assign({
     fontSize: 13, wrap: false, indent: 's2', detect: true, autoPreview: true,
@@ -61,7 +79,11 @@ LiteOS.ready((OS) => {
   const defaultIndent = () => (prefs.indent === 't4' ? { tabs: true, size: 4 } : { tabs: false, size: prefs.indent === 's4' ? 4 : 2 });
   document.documentElement.style.setProperty('--ed-font-size', prefs.fontSize + 'px');
 
-  // ------------------------------------------------------------------ languages
+  /**
+   * Languages
+   *
+   * Languages by file extension, their syntax modes, file badges, text checks.
+   */
   const LANGS = {
     html: { name: 'HTML', cm: 'html', exts: ['html', 'htm', 'xhtml'] },
     css: { name: 'CSS', cm: 'css', exts: ['css'] },
@@ -86,7 +108,9 @@ LiteOS.ready((OS) => {
   Object.keys(LANGS).forEach((k) => LANGS[k].exts.forEach((e) => { EXT_LANG[e] = k; }));
   const langFor = (name) => EXT_LANG[U.ext(name)] || 'plain';
   const isPreviewable = (lang) => lang === 'html' || lang === 'md';
-  const CHECKED_LANGS = ['js', 'jsx', 'ts', 'tsx', 'json', 'css', 'python']; // syntax errors listed under Problems
+
+  /** Languages whose syntax errors are listed under Problems. */
+  const CHECKED_LANGS = ['js', 'jsx', 'ts', 'tsx', 'json', 'css', 'python'];
   const langCache = {};
   function langExt(lang) {
     const cm = LANGS[lang] && LANGS[lang].cm;
@@ -111,7 +135,11 @@ LiteOS.ready((OS) => {
   }
   const under = (p, base) => !!p && !!base && (p === base || p.startsWith(base === '/' ? '/' : base + '/'));
 
-  // ================================================================== editor
+  /**
+   * Editor
+   *
+   * Syntax colours, theme, keys, indent detection, and each tab's editor view.
+   */
   const hlStyle = L.HighlightStyle.define([
     { tag: [T.keyword, T.modifier, T.operatorKeyword, T.controlKeyword], color: 'var(--syn-kw)' },
     { tag: [T.string, T.special(T.string), T.regexp, T.inserted], color: 'var(--syn-str)' },
@@ -221,9 +249,14 @@ LiteOS.ready((OS) => {
     ] });
   }
 
-  // ================================================================== tabs
+  /**
+   * Tabs
+   *
+   * Opening, closing and saving files in tabs, with the title and status bar.
+   */
   const tabsEl = $('#tabs');
   const editorsEl = $('#editors');
+
   /** @type {any[]} */
   const tabs = [];
   let activeTab = null;
@@ -455,7 +488,11 @@ LiteOS.ready((OS) => {
   }
   async function saveAll() { for (const t of tabs.slice()) if (isDirty(t)) { if (!(await saveTab(t))) return; } }
 
-  // ------------------------------------------------------------------ back / forward through places
+  /**
+   * Back / forward through places
+   *
+   * Cursor places kept as you jump, stepped back and forward with Alt+arrows.
+   */
   const nav = { back: [], fwd: [] };
   function here() { return activeTab ? { id: activeTab.id, pos: activeTab.view.state.selection.main.head } : null; }
   function pushNav() {
@@ -488,6 +525,7 @@ LiteOS.ready((OS) => {
     $('#navBack').disabled = !nav.back.some((e) => tabs.some((t) => t.id === e.id));
     $('#navForward').disabled = !nav.fwd.some((e) => tabs.some((t) => t.id === e.id));
   }
+
   /** Move the cursor somewhere (outline, problems, search results), remembering where it was. */
   function jumpTo(t, pos, len) {
     pushNav();
@@ -503,15 +541,21 @@ LiteOS.ready((OS) => {
     jumpTo(t, ln.from + Math.max(0, (col || 1) - 1), len);
   }
 
-  // ================================================================== explorer
+  /**
+   * Explorer
+   *
+   * The folder tree: opening, creating, renaming, deleting, and its menu.
+   */
   const treeEl = $('#tree');
   let root = null;
-  const kids = new Map(); // dir path -> entries
+
+  /** Dir path -> entries. */
+  const kids = new Map();
   const openDirs = new Set();
   let selected = null; // the explorer row the keyboard acts on
   /** Inline editing in the tree: { kind: 'file' | 'folder' | 'rename', dir, path, value, error } */
   let editing = null;
-  let fileIndex = null; // cached list of project files for Go to file
+  let fileIndex = null;
 
   async function setRoot(p) {
     root = p;
@@ -538,6 +582,7 @@ LiteOS.ready((OS) => {
     }
     renderTree();
   }
+
   /** Something on the drive changed under dir: reload the nearest folder the explorer has loaded. */
   function fsChanged(dir) {
     fileIndex = null;
@@ -619,6 +664,7 @@ LiteOS.ready((OS) => {
     if (list.some((e) => e.name.toLowerCase() === v.toLowerCase() && e.path !== except)) return 'There’s already a file or folder named ' + v + ' here.';
     return null;
   }
+
   /** Start creating a file or folder inline, inside dir (the selected folder, or the selected file's folder). */
   async function startCreate(kind, dir) {
     if (!root) { if (kind === 'file') newUntitled(); else openFolder(); return; }
@@ -680,13 +726,14 @@ LiteOS.ready((OS) => {
       committing = false;
     }
   }
+
+  /** A name typed in the tree shows or clears its message without rebuilding the row (keeps the caret where it is). */
   treeEl.addEventListener('input', (e) => {
     if (e.target.id !== 'trInput' || !editing) return;
     editing.value = e.target.value;
     const had = editing.error;
     editing.error = editing.value.trim() ? nameProblem(editing.value, editing.dir, editing.path) : null;
     if (had !== editing.error) {
-      // Show or clear the message without rebuilding the row (keeps the caret where it is).
       const wrap = e.target.parentElement;
       let msg = wrap.querySelector('.tr-err');
       if (editing.error) { if (!msg) { msg = document.createElement('span'); msg.className = 'tr-err'; wrap.appendChild(msg); } msg.textContent = editing.error; e.target.setAttribute('aria-invalid', 'true'); } else { if (msg) msg.remove(); e.target.removeAttribute('aria-invalid'); }
@@ -715,9 +762,10 @@ LiteOS.ready((OS) => {
     else if (e.key === 'F2' && row) { e.preventDefault(); startRename(row.dataset.path); }
     else if (e.key === 'Delete' && row) { e.preventDefault(); deleteEntry(row.dataset.path, row.dataset.type === 'dir'); }
   });
+
+  /** Clicking elsewhere keeps a valid new name (like pressing Enter) and drops an empty or invalid one. */
   treeEl.addEventListener('focusout', (e) => {
     if (e.target.id !== 'trInput' || !editing) return;
-    // Clicking elsewhere keeps a valid new name (like pressing Enter) and drops an empty or invalid one.
     setTimeout(() => {
       if (!editing || document.activeElement === $('#trInput')) return;
       const v = String(editing.value || '').trim();
@@ -788,6 +836,8 @@ LiteOS.ready((OS) => {
     const isDir = r ? r.dataset.type === 'dir' : true;
     if (r) { selected = p; renderTree(); }
     const dir = isDir ? p : U.dirname(p);
+
+    /** Plain text items, as in VS Code's explorer: no icons, one colour, deleting asks first. */
     const items = [
       { label: 'New file…', icon: 'plus', action: () => startCreate('file', dir) },
       { label: 'New folder…', icon: 'folder', action: () => startCreate('folder', dir) },
@@ -818,6 +868,7 @@ LiteOS.ready((OS) => {
     if (activeTab && activeTab.path && under(activeTab.path, root)) return U.dirname(activeTab.path);
     return root;
   }
+
   /** The folder the preview may include files from, and terminals and search work in. */
   function projectRoot() {
     if (root) return root;
@@ -825,7 +876,6 @@ LiteOS.ready((OS) => {
     return null;
   }
 
-  // Side bar sections fold open and shut.
   function applySections() {
     Object.keys(prefs.openSec).forEach((id) => { const s = document.getElementById(id); if (s) s.classList.toggle('collapsed', !prefs.openSec[id]); });
   }
@@ -846,7 +896,11 @@ LiteOS.ready((OS) => {
     if (t) activate(t);
   });
 
-  // ------------------------------------------------------------------ outline
+  /**
+   * Outline
+   *
+   * Functions, classes, CSS rules and headings of the open file; a click jumps.
+   */
   const OUTLINE = /^(FunctionDeclaration|ClassDeclaration|MethodDeclaration|FunctionDefinition|ClassDefinition|ATXHeading[1-6]|SetextHeading[12]|RuleSet|InterfaceDeclaration|TypeAliasDeclaration|EnumDeclaration)$/;
   let outlineTimer = 0;
   function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 400); }
@@ -891,7 +945,11 @@ LiteOS.ready((OS) => {
     if (it && activeTab) jumpTo(activeTab, it.pos);
   });
 
-  // ------------------------------------------------------------------ search view
+  /**
+   * Search view
+   *
+   * Searches the project's files for text or a regex; a result opens there.
+   */
   let searchSeq = 0;
   let searchTimer = 0;
   const sQuery = $('#sQuery');
@@ -970,7 +1028,11 @@ LiteOS.ready((OS) => {
     if (h) h.parentElement.classList.toggle('folded');
   });
 
-  // ------------------------------------------------------------------ settings view
+  /**
+   * Settings view
+   *
+   * Font size, wrap, indent, auto-preview and the run limit, saved on change.
+   */
   (function settingsView() {
     const font = $('#setFont');
     font.innerHTML = [11, 12, 13, 14, 15, 16, 18, 20].map((n) => '<option value="' + n + '">' + n + ' px</option>').join('');
@@ -986,7 +1048,11 @@ LiteOS.ready((OS) => {
     $('#setAutoPreview').addEventListener('change', (e) => { prefs.autoPreview = e.target.checked; savePrefs(); });
   })();
 
-  // ------------------------------------------------------------------ views and layout
+  /**
+   * Views and layout
+   *
+   * The activity bar's views, the sidebar shown or hidden, and the pane sizes.
+   */
   function showView(v) {
     prefs.view = v;
     savePrefs();
@@ -1018,10 +1084,16 @@ LiteOS.ready((OS) => {
     $('#preview').style.width = prefs.previewW + 'px';
   }
 
-  // ================================================================== preview
+  /**
+   * Preview
+   *
+   * HTML and Markdown in a sandboxed frame; project CSS, JS and images inlined.
+   */
   const frame = $('#pvFrame');
   let previewOpen = false;
-  let previewAuto = true; // auto-open for html/md until the user closes it
+
+  /** Auto-open for html/md until the user closes it. */
+  let previewAuto = true;
   let previewTab = null;
   let pvTimer = 0;
   let pvSeq = 0;
@@ -1041,6 +1113,7 @@ LiteOS.ready((OS) => {
     crypto.getRandomValues(a);
     return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
+
   /** Console bridge and evaluator, first in the page. Messages carry this render's token. */
   function shim(tok) {
     return '<script>(function(){var T=' + JSON.stringify(tok) + ';' +
@@ -1074,7 +1147,8 @@ LiteOS.ready((OS) => {
     if (!previewOpen) return;
     pvTimer = setTimeout(renderPreview, ms);
   }
-  /** A link in the page → a path inside the project, or null (web links, absolute paths and escapes stay as they are). */
+
+  /** A link in the page as a path inside the project, or null (web links, absolute paths and escapes stay as they are). */
   function resolveRel(dir, href, base) {
     let h = String(href || '').trim();
     if (!h || /^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('//') || h.startsWith('#') || h.startsWith('/')) return null;
@@ -1165,6 +1239,8 @@ LiteOS.ready((OS) => {
       'body>:first-child{margin-top:0}';
     return '<!doctype html><html><head><meta charset="utf-8">' + cspMeta(MD_CSP) + '<style>' + css.replace(/<\//g, '') + '</style></head><body>' + window.CodeMarkdown.markdown(textOf(t)) + '</body></html>';
   }
+
+  /** Draws the preview. Markdown is framed with no scripts; links open in a new tab. */
   async function renderPreview() {
     if (!previewOpen) return;
     const t = previewTab && tabs.includes(previewTab) ? previewTab : null;
@@ -1175,7 +1251,7 @@ LiteOS.ready((OS) => {
     let doc;
     let tok = '';
     if (t.lang === 'md') {
-      frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox'); // no scripts; links open in a new tab
+      frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
       frame.classList.add('md');
       doc = buildMd(t);
     } else {
@@ -1195,7 +1271,11 @@ LiteOS.ready((OS) => {
     updateEvalTarget();
   }
 
-  // ================================================================== bottom panel
+  /**
+   * Bottom panel
+   *
+   * Shows or hides the panel on one of its tabs, and maximises it.
+   */
   let panelTab = 'terminal';
   let panelMaxed = false;
   function showPanel(which, force) {
@@ -1270,6 +1350,12 @@ LiteOS.ready((OS) => {
     if (terms.length) showTerm(terms[Math.min(i, terms.length - 1)]);
     else { activeTerm = null; showPanel(null, false); }
   }
+
+  /**
+   * The menu beside +: a new terminal, the profiles one can start with (the shell, or Python's prompt where Python is
+   * available), and the terminal's own commands. Compact rows, as in a desktop IDE (the shared menu's menu-compact
+   * class, styled in code.css).
+   */
   function termMenu(btn) {
     const r = btn.getBoundingClientRect();
     OS.menu([
@@ -1279,7 +1365,11 @@ LiteOS.ready((OS) => {
     ], { x: r.left, y: r.bottom + 2 });
   }
 
-  // ------------------------------------------------------------------ console
+  /**
+   * Console
+   *
+   * The preview's messages, repeats counted and floods dropped, and typed JS.
+   */
   const conLog = $('#conLog');
   const conInput = $('#conInput');
   let lastLine = null;
@@ -1287,6 +1377,8 @@ LiteOS.ready((OS) => {
   let rateCount = 0;
   let dropped = 0;
   let dropTimer = 0;
+
+  /** A line in the Console or Output. The log follows its end only while the reader is there, not while reading above. */
   function addLine(log, level, text) {
     const d = document.createElement('div');
     d.className = 'con-line ' + level;
@@ -1328,7 +1420,7 @@ LiteOS.ready((OS) => {
   }
   function clearConsole() { conLog.innerHTML = ''; lastLine = null; }
 
-  // JavaScript typed into the console runs in the preview page, or in a blank sandboxed page when there is none.
+  /** JavaScript typed into the console runs in the preview page, or in this blank sandboxed page when there is none. */
   let scratch = null;
   let scratchToken = '';
   let evalSeq = 0;
@@ -1356,6 +1448,8 @@ LiteOS.ready((OS) => {
   }
   const conHistory = [];
   let conHistAt = 0;
+
+  /** Enter runs the console's line; running something brings the console back to its end. */
   conInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1402,14 +1496,22 @@ LiteOS.ready((OS) => {
     if (d.id && panelTab === 'console' && !$('#panel').hidden && (document.activeElement === document.body || !document.activeElement)) conInput.focus();
   });
 
-  // ------------------------------------------------------------------ output
+  /**
+   * Output
+   *
+   * Timestamped notes from Code itself, such as the preview reloading.
+   */
   const outLog = $('#outLog');
   function output(text) {
     const d = new Date();
     addLine(outLog, 'sys', '[' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0') + '] ' + text);
   }
 
-  // ------------------------------------------------------------------ problems
+  /**
+   * Problems
+   *
+   * Syntax errors in the open files and the preview's errors, with a count.
+   */
   const previewErrors = [];
   let problems = [];
   let probTimer = 0;
@@ -1464,7 +1566,11 @@ LiteOS.ready((OS) => {
     if (p && tabs.includes(p.tab)) jumpTo(p.tab, p.pos);
   });
 
-  // ================================================================== sashes (drag to resize)
+  /**
+   * Sashes (drag to resize)
+   *
+   * The sidebar, preview and panel sashes; each size is kept within bounds.
+   */
   function sash(handle, axis, get, set, invert) {
     handle.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -1488,7 +1594,11 @@ LiteOS.ready((OS) => {
   sash($('#pvSash'), 'x', () => $('#preview').offsetWidth, (v) => { prefs.previewW = Math.max(220, Math.min(window.innerWidth - 360, v)); applySizes(); }, true);
   sash($('#panelSash'), 'y', () => $('#panel').offsetHeight, (v) => { prefs.panelH = Math.max(100, Math.min(window.innerHeight - 180, v)); applySizes(); }, true);
 
-  // ================================================================== commands
+  /**
+   * Commands
+   *
+   * Open file or folder, wrap, language, indent, line endings, and the menus.
+   */
   async function openFileDialog() {
     const p = await OS.dialog.open({ title: 'Open file', accept: Object.keys(EXT_LANG), startIn: targetDir() || '/Documents' });
     if (p) openPath(p);
@@ -1680,6 +1790,7 @@ LiteOS.ready((OS) => {
     if (menuRaf) return;
     menuRaf = requestAnimationFrame(() => { menuRaf = 0; OS.win.setMenus(menus()); renderMenubar(); });
   }
+
   /** The title row's menus, shown only when the desktop's own top bar (which carries app menus) isn't there. */
   function shellShowsMenus() {
     const s = OS.settings || {};
@@ -1704,7 +1815,11 @@ LiteOS.ready((OS) => {
     Promise.resolve(OS.menu(m.items, { x: r.left, y: r.bottom + 2 })).finally(() => b.classList.remove('open'));
   });
 
-  // ------------------------------------------------------------------ palette: go to file, or > commands
+  /**
+   * Palette: go to file, or > commands
+   *
+   * The project's files matched by the words typed, or Code's commands.
+   */
   const pal = $('#palette');
   const palInput = $('#palInput');
   const palList = $('#palList');
@@ -1766,8 +1881,12 @@ LiteOS.ready((OS) => {
       else if (a.offsetTop + a.offsetHeight > palList.scrollTop + palList.clientHeight) palList.scrollTop = a.offsetTop + a.offsetHeight - palList.clientHeight;
     }
   }
+
+  /**
+   * Opens the palette over the title row's search box, at its width (wider when that box is narrow), so it reads as
+   * that box opening.
+   */
   function openPalette(prefix) {
-    // Open over the title row's search box, at its width (wider when that box is narrow), so it reads as that box opening.
     const r = $('#tbSearch').getBoundingClientRect();
     const box = $('#palBox');
     const w = Math.min(window.innerWidth - 16, Math.max(r.width + 24, 440));
@@ -1799,7 +1918,11 @@ LiteOS.ready((OS) => {
   palList.addEventListener('mousedown', (e) => { const it = e.target.closest('.pal-item'); if (it) { e.preventDefault(); runPalette(+it.dataset.i); } });
   pal.addEventListener('mousedown', (e) => { if (e.target === pal) closePalette(); });
 
-  // ------------------------------------------------------------------ title row
+  /**
+   * Title row
+   *
+   * The app's icon, room for the window buttons, and the drag area.
+   */
   (function titleRow() {
     const tb = $('#titlebar');
     const img = OS.sysIcon ? OS.sysIcon('app.code') : null;
@@ -1808,7 +1931,11 @@ LiteOS.ready((OS) => {
     OS.win.dragRegion(tb, (t) => t === tb || t.classList.contains('tb-center') || t.classList.contains('tb-controls') || t.classList.contains('tb-icon'));
   })();
 
-  // ------------------------------------------------------------------ buttons, tabs, keys
+  /**
+   * Buttons, tabs, keys
+   *
+   * Buttons by action name, tab clicks, the tab menu and the shortcut keys.
+   */
   const ACTIONS = {
     newFile: newUntitled, openFile: openFileDialog, openFolder, run, clearConsole,
     clearOutput: () => { outLog.innerHTML = ''; },
@@ -1872,8 +1999,13 @@ LiteOS.ready((OS) => {
     renderTree();
   }
 
-  // App-wide keys. Capture phase, so they win over the editor's own bindings for the same keys.
-  let chord = 0; // Ctrl+K was pressed: the next key completes a two-key shortcut
+  /** Ctrl+K was pressed: the next key completes a two-key shortcut. */
+  let chord = 0;
+
+  /**
+   * App-wide keys. Capture phase, so they win over the editor's own bindings for the same keys. Ctrl+L inside the
+   * bottom panel clears what it shows (its own lines do that themselves); in the editor it stays "select line".
+   */
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
@@ -1919,20 +2051,26 @@ LiteOS.ready((OS) => {
     fn();
   }, true);
 
-  // The theme changed: the title row's menus may come or go, and the Markdown preview takes the new colours.
+  /** The theme changed: the title row's menus may come or go, and the Markdown preview takes the new colours. */
   OS.onSettings(() => {
     renderMenubar();
     if (previewOpen && previewTab && previewTab.lang === 'md') schedulePreview(50);
   });
 
-  // ================================================================== start
+  /**
+   * Start
+   *
+   * Lays out the window, then opens the folder or file the app was given.
+   */
   applySizes();
   applySections();
   toggleSidebar(prefs.sidebar);
   renderTree();
   activate(null, { noNav: true });
   showPanel('terminal', false);
-  ensureScratch(); // created up front: making it on first use takes the keyboard focus away from the console
+
+  /** The blank page is created up front: making it on first use takes the keyboard focus away from the console. */
+  ensureScratch();
   updateEvalTarget();
   (async () => {
     const folder = OS.args.folder;

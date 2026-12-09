@@ -1,29 +1,29 @@
-/*
-|--------------------------------------------------------------------------
-| Photos: retouch and background
-|--------------------------------------------------------------------------
-|
-| window.PE_retouch: the work behind Retouch and Background, on the picture itself (its own pixels, before it's turned
-| or cropped, and before colour). apply(src, k, fixes, bg) gives a copy of src (a canvas holding the picture at k of
-| its size) with them done:
-|
-|   fixes: [{ t: 'heal', pts: [[x, y], ...], r }]   a spot brushed over, filled from the pixels around it
-|          [{ t: 'redeye', x, y, r }]              red pupils in the circle made dark
-|   bg:    { mode: 'none' | 'blur' | 'remove' | 'replace', amount, color, strokes: [{ keep, pts, r }] }
-|          the subject is what the strokes painted (keep) less what they erased; the rest is the background, blurred,
-|          taken out (transparent) or replaced by a colour. With nothing painted the background is left alone.
-|
-| full ([w, h], optional): the whole picture's size at k, when src is only a part of it (a band of a large picture
-| saved through the server), so the subject's edge is softened as it is on the whole picture.
-|
-| A spot is filled by push-pull: the pixels around it are averaged down to coarser and coarser levels, and the hole
-| is filled back up from them, so it takes on the colours and light of its surroundings without seams.
-|
-*/
+/**
+ * Photos: retouch and background
+ *
+ * window.PE_retouch: the work behind Retouch and Background, on the picture itself (its own pixels, before it's turned
+ * or cropped, and before colour). apply(src, k, fixes, bg, full) gives a copy of src (a canvas holding the picture at
+ * k of its size) with them done:
+ *
+ *   fixes: [{ t: 'heal', pts: [[x, y], ...], r }]   a spot brushed over, filled from the pixels around it
+ *          [{ t: 'redeye', x, y, r }]              red pupils in the circle made dark
+ *   bg:    { mode: 'none' | 'blur' | 'remove' | 'replace', amount, color, strokes: [{ keep, pts, r, soft }], auto,
+ *          autoAt }
+ *          the subject is what the model found (auto: the id of a mask in masks, found by bg-worker.js and stretched
+ *          over the whole picture) plus what the strokes painted (keep), less what they erased; the rest is the
+ *          background, blurred, taken out (transparent) or replaced by a colour. With no subject the background is
+ *          left alone. autoAt ([x, y], optional) is where the picture's corner is when src is only a part of it.
+ *   full:  ([w, h], optional) the whole picture's size at k, when src is only a part of it (a band of a large picture
+ *          saved through the server), so the subject's edge is softened as it is on the whole picture.
+ */
 (function () {
   const isBusy = (fixes, bg) => (fixes && fixes.length) || (bg && bg.mode !== 'none' && bg.strokes && bg.strokes.some((s) => s.keep));
 
-  /** Fills the pixels of data (w × h, RGBA) where hole is 1, from the others, by push-pull. */
+  /**
+   * Fills the pixels of data (w × h, RGBA) where hole is 1, from the others, by push-pull: the pixels around the hole
+   * are averaged down to coarser and coarser levels, and the hole is filled back up from them, so it takes on the
+   * colours and light of its surroundings without seams.
+   */
   function fillHoles(data, hole, w, h) {
     const levels = [];
     let lw = w, lh = h;
@@ -56,6 +56,7 @@
         for (let x = 0; x < c.w; x++) {
           const i = y * c.w + x;
           if (c.wt[i] >= 1) continue;
+
           /** The coarser level read between its pixels (bilinear), so the fill has no blocks. */
           const fx = Math.min(p.w - 1, Math.max(0, (x + 0.5) / 2 - 0.5)), fy = Math.min(p.h - 1, Math.max(0, (y + 0.5) / 2 - 0.5));
           const xa = Math.floor(fx), ya = Math.floor(fy), xb = Math.min(p.w - 1, xa + 1), yb = Math.min(p.h - 1, ya + 1), tx = fx - xa, ty = fy - ya;
@@ -69,6 +70,7 @@
       }
     }
     const top = levels[0];
+
     /** A few passes softening the filled pixels toward their neighbours, the pixels around kept as they are. */
     for (let pass = 0; pass < 6; pass++) {
       for (let y = 1; y < h - 1; y++) {
@@ -173,7 +175,6 @@
     return f;
   }
 
-  /** The background: blurred, taken out or replaced, around the subject. */
   function background(ctx, bg, k, full) {
     const w = ctx.canvas.width, h = ctx.canvas.height;
     const mask = subjectMask(w, h, bg.strokes, k, full);

@@ -10,8 +10,12 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// The drive (/os/fs/*): the same arguments, replies and messages as the MVP's fs.* actions, and the rules that keep
-// each user inside their own drive and quota.
+/**
+ * DriveTest
+ *
+ * The drive (/os/fs/*): its arguments, replies and messages, and the rules that keep each user inside their own drive
+ * and quota.
+ */
 class DriveTest extends TestCase
 {
     use RefreshDatabase;

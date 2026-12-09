@@ -26,42 +26,55 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // accept proxied traffic thru localhost
+        /** accept proxied traffic thru localhost */
         $middleware->trustProxies(at: ['127.0.0.1', '::1']);
 
-        // signed out: the sign-in page; signed in: the desktop
+        /** signed out: the sign-in page; signed in: the desktop */
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('home'));
 
-        // a new install goes to setup before anything asks it to sign in
+        /** a new install goes to setup before anything asks it to sign in */
         $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: EnsureSetUp::class);
 
-        // a session remembers the password it signed in with: once the password changes (by the user or an
-        // administrator), every other session of that account is signed out on its next request. The session that
-        // changed it is kept, because the new password is stored in it at the end of that request.
+        /**
+         * a session remembers the password it signed in with: once the password changes (by the user or an
+         * administrator), every other session of that account is signed out on its next request. The session that
+         * changed it is kept, because the new password is stored in it at the end of that request.
+         */
         $middleware->web(append: AuthenticateSession::class);
 
-        // the desktop, sign-in, setup and the lock page are never shown inside a frame, so LiteOS can't end up inside
-        // itself (an app window whose session ended, the Browser pointed at LiteOS; TopLevelOnly)
+        /**
+         * the desktop, sign-in, setup and the lock page are never shown inside a frame, so LiteOS can't end up inside
+         * itself (an app window whose session ended, the Browser pointed at LiteOS; TopLevelOnly)
+         */
         $middleware->web(append: TopLevelOnly::class);
 
         // nosniff, same-origin framing, origin-only referrers and a policy that breaks nothing (SecurityHeaders)
         $middleware->append(SecurityHeaders::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // the desktop's API (/os) and sign-in (/auth) always answer in JSON
+        /** the desktop's API (/os) and sign-in (/auth) always answer in JSON */
         $wantsJson = fn (Request $request) => $request->is('os/*', 'auth/*') || $request->expectsJson();
 
         $exceptions->shouldRenderJsonWhen($wantsJson);
 
-        // every JSON error has the same { success: false, message } shape as Controller::jsonError, so the shell and
-        // the SDK show thrown exceptions and returned errors alike. Messages are plain sentences shown to the user.
+        /**
+         * every JSON error has the same { success: false, message } shape as Controller::jsonError, so the shell and
+         * the SDK show thrown exceptions and returned errors alike. Messages are plain sentences shown to the user.
+         * Requests that don't want JSON fall through to the regular HTML error pages, and a response thrown as it is
+         * (a rate limit's own 429) is already the answer.
+         *
+         * The router's own wording ("The route os/x could not be found.") isn't for people; a message given with
+         * abort(404, '...') (the drive's "Folder not found.") is kept. Laravel wraps a missing model in an
+         * HttpException before this callback runs, so the original is checked. A refused gate (can:admin) reaches
+         * here as a 403 HttpException wrapping the AuthorizationException; Laravel's stock wording is replaced, a
+         * gate's own message is kept.
+         */
         $exceptions->render(function (Throwable $e, Request $request) use ($wantsJson) {
             if (! $wantsJson($request)) {
-                return null; // fall through to the regular HTML error pages
+                return null;
             }
 
-            // a response thrown as it is (a rate limit's own 429) is already the answer
             if ($e instanceof HttpResponseException) {
                 return $e->getResponse();
             }
@@ -75,13 +88,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 $message = $e->getMessage() ?: (Response::$statusTexts[$status] ?? 'Something went wrong.');
             }
 
-            // the router's own wording ("The route os/x could not be found.") isn't for people; a message given with
-            // abort(404, '...') (the drive's "Folder not found.") is kept
             if ($e instanceof NotFoundHttpException && ($e->getMessage() === '' || str_starts_with($e->getMessage(), 'The route ') || $e->getMessage() === 'Not Found')) {
                 $message = 'That doesn’t exist.';
             }
 
-            // Laravel wraps these in an HttpException before this callback runs; check the original
             if ($e->getPrevious() instanceof ModelNotFoundException) {
                 $status = 404;
                 $message = 'That item doesn’t exist any more.';
@@ -103,8 +113,6 @@ return Application::configure(basePath: dirname(__DIR__))
                 $message = 'Please sign in.';
             }
 
-            // a refused gate (can:admin) reaches here as a 403 HttpException wrapping the AuthorizationException;
-            // Laravel's stock wording is replaced, a gate's own message is kept
             if ($e instanceof AuthorizationException || $e->getPrevious() instanceof AuthorizationException) {
                 $status = 403;
                 $message = in_array($e->getMessage(), ['', 'This action is unauthorized.'], true) ? 'Only administrators can do that.' : $e->getMessage();

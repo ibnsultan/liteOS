@@ -32,12 +32,6 @@
   const BASE = window.LOS_BASE;
   const endpoint = (action) => window.LOS_endpoint(action);
 
-  /*
-  |--------------------------------------------------------------------------
-  | API
-  |--------------------------------------------------------------------------
-  */
-
   /**
    * Opened on its own (no desktop around it), the app calls LiteOS directly: same routes and reply shape as the
    * shell's api() in os.js, with the CSRF token printed into the page.
@@ -70,17 +64,18 @@
 
   const q = (action, query) => api(action, undefined, query);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Utils
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Utils
+   *
+   * Path parts, size and date text, escaping, debounce and base64.
+   */
   const util = {
     basename: (p) => String(p).replace(/\/+$/, '').split('/').pop() || '/',
     dirname: (p) => { const s = String(p).replace(/\/+$/, ''); const i = s.lastIndexOf('/'); return i <= 0 ? '/' : s.slice(0, i); },
     join: (...parts) => ('/' + parts.join('/')).replace(/\/+/g, '/').replace(/(.)\/$/, '$1'),
     ext: (name) => (String(name).includes('.') ? String(name).split('.').pop().toLowerCase() : ''),
     stem: (name) => { const b = util.basename(name); const i = b.lastIndexOf('.'); return i > 0 ? b.slice(0, i) : b; },
+
     /** 1023.99 MB would round to "1024 MB": it moves up a unit instead. */
     formatSize(bytes) {
       if (bytes == null) return '';
@@ -107,6 +102,7 @@
     debounce(fn, ms) {
       let t; return function (...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), ms); };
     },
+
     /** Read a File/Blob as base64 (without the data: prefix). */
     toBase64(blob) {
       return new Promise((resolve, reject) => {
@@ -118,28 +114,27 @@
     },
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Files
-  |--------------------------------------------------------------------------
-  |
-  | A path on a USB stick of a LiteLink thin client ("usb:<drive>:/folder/name", from the Open / Save picker) is read
-  | and written on the stick itself through LiteLink (usb.js); everything else goes to the server as always. Rename,
-  | move, copy and delete have no USB version yet. Off a LiteLink device there are no usb: paths.
-  |
-  | Apps that read a file's bytes with fetch(fs.rawUrl(path)) (the office apps, Code) get a USB stick's file the same
-  | way: on a LiteLink device only, a fetch of the raw URL of a usb: path is answered from the stick. Every other
-  | request goes on untouched. <img> / <video> can't be answered like this: they use fs.objectUrl().
-  |
-  */
+  /**
+   * Files
+   *
+   * A path on a USB stick of a LiteLink thin client ("usb:<drive>:/folder/name", from the Open / Save picker) is read
+   * and written on the stick itself through LiteLink (usb.js); everything else goes to the server as always. Rename,
+   * move, copy and delete have no USB version yet. Off a LiteLink device there are no usb: paths.
+   *
+   * Apps that read a file's bytes with fetch(fs.rawUrl(path)) (the office apps, Code) get a USB stick's file the same
+   * way: on a LiteLink device only, a fetch of the raw URL of a usb: path is answered from the stick. Every other
+   * request goes on untouched. <img> / <video> can't be answered like this: they use fs.objectUrl().
+   */
   const USB = window.LOS_usb || null;
   const onUsb = (p) => !!(USB && USB.isUsb(p));
+
   /**
    * Another account's file, for an administrator allowed to open it (App\Support\OtherDrives):
    * "user:<username>:/Documents/a.ldoc". Read through the same routes with owner set; every change is refused.
    */
   const OTHER = /^user:([A-Za-z0-9._-]+):(\/.*)?$/;
   const other = (p) => { const m = OTHER.exec(String(p == null ? '' : p)); return m ? { owner: m[1], path: m[2] || '/' } : null; };
+
   /**
    * Refused here, before any request, for an account that may not open other drives (a guest's file calls are answered
    * in its browser, which knows nothing of other accounts).
@@ -150,6 +145,7 @@
     : 'Only an administrator can open other accounts’ files.'));
   const anyOther = (paths) => [].concat(paths).some((p) => !!other(p));
   const READ_ONLY = () => Promise.reject(new Error('Other accounts’ files are read-only.'));
+
   /** Entries from another drive keep its prefix, so they open there again. */
   const tagged = (owner, e) => (e && typeof e === 'object' && typeof e.path === 'string' ? Object.assign({}, e, { path: 'user:' + owner + ':' + e.path }) : e);
   const NO_USB_OP = () => Promise.reject(new Error('USB drives can’t do that yet.'));
@@ -157,6 +153,7 @@
   const objectUrls = new Set();
   window.addEventListener('pagehide', () => { objectUrls.forEach((u) => URL.revokeObjectURL(u)); objectUrls.clear(); });
   const copyOwn = (paths, dest) => ([].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.copy', { paths, dest }));
+
   /**
    * The server's media tools (App\Services\MediaJobs): sound turned into another format, or parts of it kept, with
    * ffmpeg on the server so a thin client never encodes it.
@@ -227,6 +224,7 @@
       if (o) return q('fs.stat', { path: o.path, owner: o.owner }).then((e) => tagged(o.owner, e));
       return onUsb(path) ? USB.stat(path) : q('fs.stat', { path });
     },
+
     /** -> { content: string, entry }. opts.track=false keeps it out of Recent files (a stick's files never go in). */
     read: async (path, opts) => {
       const o = other(path);
@@ -236,15 +234,18 @@
       const [blob, entry] = await Promise.all([USB.readBlob(path), USB.stat(path)]);
       return { content: await blob.text(), entry };
     },
+
     /** Save text. opts.overwrite=false fails if the file exists. -> entry */
     write: (path, content, opts) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.write(path, String(content == null ? '' : content), opts)
       : api('fs.write', { path, content, overwrite: !(opts && opts.overwrite === false) })),
+
     /** Save binary data given as base64. -> entry */
     writeBase64: (path, base64, opts) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.write(path, bytesOf(base64), opts)
       : api('fs.write', { path, content: base64, encoding: 'base64', overwrite: !(opts && opts.overwrite === false) })),
     mkdir: (path) => (other(path) ? READ_ONLY() : onUsb(path) ? USB.mkdir(path) : api('fs.mkdir', { path })),
     rename: (path, name) => (other(path) ? READ_ONLY() : onUsb(path) ? NO_USB_OP() : api('fs.rename', { path, name })),
     move: (paths, dest) => (anyOther([].concat(paths, dest)) ? READ_ONLY() : [].concat(paths, dest).some(onUsb) ? NO_USB_OP() : api('fs.move', { paths, dest })),
+
     /** Copying out of another account's drive (all from one) into your own works; into another's never does. */
     copy: (paths, dest) => {
       const list = [].concat(paths);
@@ -257,8 +258,10 @@
       }
       return copyOwn(paths, dest);
     },
+
     /** Moves to Trash. */
     remove: (paths) => (anyOther(paths) ? READ_ONLY() : [].concat(paths).some(onUsb) ? NO_USB_OP() : api('fs.delete', { paths: [].concat(paths) })),
+
     /** Upload a FileList / File[] into a folder. -> entries */
     upload(dir, files) {
       if (other(dir)) return READ_ONLY();
@@ -270,10 +273,13 @@
     },
     /** Whether a path is on a USB stick of a LiteLink device. */
     isUsb: (path) => onUsb(path),
+
     /** Whether a path is in another account's drive (read-only): { owner, path } or null. */
     otherOf: (path) => other(path),
+
     /** The accounts whose drives this administrator may open: [{ username, name, role, disabled, used, quota }]. */
     owners: () => q('fs.owners'),
+
     /** A file's contents as a Blob, wherever it is. */
     readBlob: async (path) => {
       if (other(path) && !mayOpenOthers()) return NOT_ALLOWED();
@@ -282,6 +288,7 @@
       if (!res.ok) throw new Error('“' + String(path).split('/').pop() + '” couldn’t be read.');
       return res.blob();
     },
+
     /**
      * A URL for <img>, <video>, <audio>: rawUrl() for a file on the drive, or a blob: URL of a file on a USB stick
      * (read whole, up to 64 MB). Freed when the window closes, or with revokeUrl().
@@ -306,8 +313,11 @@
       return url;
     },
     revokeUrl: (url) => { if (objectUrls.delete(url)) URL.revokeObjectURL(url); },
-    /** kind: '' | 'image' | 'video' | 'audio' */
-    /** Search your drive, or another account's with in: 'user:<name>:/' (its results keep that prefix). */
+
+    /**
+     * Search your drive, or another account's with within: 'user:<name>:/' (its results keep that prefix).
+     * kind: '' | 'image' | 'video' | 'audio'.
+     */
     search: (query, kind, limit, within) => {
       const o = other(within);
       if (o && !mayOpenOthers()) return NOT_ALLOWED();
@@ -316,8 +326,10 @@
     },
     recent: () => q('fs.recent'),
     usage: () => q('fs.usage'),
+
     /** The storage this device has: [{ id, name, path, kind, used, quota, icon (drive path of an .ico, or null) }]. */
     drives: () => q('fs.drives'),
+
     /** URL to use in <img>, <video>, <audio> or for downloading. */
     rawUrl: (path, download) => {
       const o = other(path);
@@ -346,17 +358,19 @@
     };
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Window
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Window
+   *
+   * Title, unsaved state, loading cover, size, menus, preview and drag areas.
+   */
   const win = {
     id: winId,
     setTitle(title) { if (host && winId) host.win.setTitle(winId, title); else document.title = title; },
     close() { if (host && winId) host.win.close(winId); else window.close(); },
+
     /** Mark unsaved changes; the shell asks before closing a dirty window. */
     setDirty(dirty) { if (host && winId) host.win.setDirty(winId, !!dirty); },
+
     /**
      * What the window has open, for usage tracking (System Monitor's Usage): a file (its drive path) or a website (its
      * domain only, such as 'github.com'; never the page's address), or null when nothing is open. Without it, the
@@ -364,6 +378,7 @@
      *   OS.win.setItem({ kind: 'file', name: path })  OS.win.setItem({ kind: 'site', name: 'github.com' })
      */
     setItem(item) { if (host && winId && host.win.setItem) host.win.setItem(winId, item || null); },
+
     /**
      * For apps whose manifest sets window.reportsReady: the window stays covered by the opening screen after the page
      * loads, until loaded() is called. Until then, loading(text, progress) shows what the app is doing under its icon
@@ -371,24 +386,30 @@
      */
     loading(text, progress) { if (host && winId && host.win.loading) host.win.loading(winId, text, progress); },
     loaded() { if (host && winId && host.win.loaded) host.win.loaded(winId); },
+
     /**
      * Compact view: the window becomes small and stays above the other windows (a timer kept in sight), at the top
      * right of the screen; it can be moved and resized but not maximised. compact(false) puts it back as it was.
      *   OS.win.compact(true, { width: 320, height: 200 })   OS.win.compact(false)
      */
     compact(on, size) { if (host && winId && host.win.compact) host.win.compact(winId, !!on, size && size.width, size && size.height); },
+
     /** Whether the window is in compact view. */
     get isCompact() { return !!(host && winId && host.win.isCompact && host.win.isCompact(winId)); },
+
     /** Ask for another window size in pixels (kept from its top left; a maximised or snapped window stays). */
     resize(width, height) { if (host && winId && host.win.resize) host.win.resize(winId, width, height); },
+
     /** A single-window app opened again with arguments (a file): fn(args) gets them instead of the page reloading. */
     onArgs(fn) { if (host && winId && host.win.onArgs) host.win.onArgs(winId, fn); },
+
     /**
      * Menus shown in the top bar while this window is focused, merged with the
      * standard File / View / Window / Help menus:
      *   setMenus([{ label: 'File', items: [{ label: 'Save', key: 'Ctrl+S', icon: 'save', action }, 'sep', …] }])
      */
     setMenus(menus) { if (host && winId && host.win.setMenus) host.win.setMenus(winId, menus); },
+
     /**
      * The picture on this window's card in the taskbar previews, for apps that draw on a canvas: fn is called when
      * the cards open and returns a canvas, video or image (or a list of them, drawn one over the other, all the size
@@ -398,6 +419,7 @@
      */
     preview(fn) { win._preview = typeof fn === 'function' ? fn : null; },
     _preview: null,
+
     /**
      * Keep a little of the app's state across a reload of the desktop (or F5 in the app): fn returns something
      * JSON-able, at most 32 KB (the folder shown, a scroll position, the selected tab), which the next start of this
@@ -407,13 +429,16 @@
      */
     keepState(fn) { win._keep = typeof fn === 'function' ? fn : null; },
     _keep: null,
+
     /** What keepState handed over before this window was reloaded, or null (a fresh window). */
     get restored() {
       if (!('_restored' in win)) win._restored = host && winId && host.win.restored ? host.win.restored(winId) : null;
       return win._restored;
     },
+
     /** Width (px) of the shell's window buttons in a custom title bar (apps with chrome: 'custom'). */
     controlsWidth: host && winId ? 132 : 0,
+
     /**
      * Make `el` drag the window (custom title bars). `isHandle(target)` can restrict which
      * targets start a drag, e.g. only empty space. Double-click maximises / restores. A finger drags the window,
@@ -429,6 +454,8 @@
         host.win.dragStart(winId, e.screenX, e.screenY, e.clientX / Math.max(1, window.innerWidth), e.clientY);
         el.setPointerCapture(e.pointerId);
         const move = (ev) => host.win.dragMove(winId, ev.screenX, ev.screenY);
+
+        /** The drag ends however the pointer goes: released, cancelled, or its capture lost (then the shell ends it too). */
         const up = () => {
           el.removeEventListener('pointermove', move);
           el.removeEventListener('pointerup', up);
@@ -443,15 +470,12 @@
     },
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | System volume
-  |--------------------------------------------------------------------------
-  |
-  | The master volume (top bar / Quick settings) scales every <audio>/<video> in the app. An element can carry
-  | data-app-volume="0..1" for its own level within that.
-  |
-  */
+  /**
+   * System volume
+   *
+   * The master volume (top bar / Quick settings) scales every <audio>/<video> in the app. An element can carry
+   * data-app-volume="0..1" for its own level within that.
+   */
   function masterVolume(s) { return !s || s.muted ? 0 : (s.volume == null ? 80 : s.volume) / 100; }
   function applyVolume(el) {
     const v = masterVolume(current.settings);
@@ -461,17 +485,14 @@
   document.addEventListener('play', (e) => { if (e.target && 'volume' in e.target) applyVolume(e.target); }, true);
   const applyAllVolumes = () => document.querySelectorAll('audio, video').forEach(applyVolume);
 
-  /*
-  |--------------------------------------------------------------------------
-  | What is playing
-  |--------------------------------------------------------------------------
-  |
-  | The desktop shows what each window plays (the top bar's chip, Quick settings) and can play, pause and skip it.
-  | Nothing is asked of the app: its <audio> and <video> are watched (a muted one, such as a preview, isn't media),
-  | and what it gives the browser's media session is used as is: the title, artist and artwork, and its handlers for
-  | play, pause, previous and next. The desktop pauses the others when one starts (one plays at a time).
-  |
-  */
+  /**
+   * What is playing
+   *
+   * The desktop shows what each window plays (the top bar's chip, Quick settings) and can play, pause and skip it.
+   * Nothing is asked of the app: its <audio> and <video> are watched (a muted one, such as a preview, isn't media),
+   * and what it gives the browser's media session is used as is: the title, artist and artwork, and its handlers for
+   * play, pause, previous and next. The desktop pauses the others when one starts (one plays at a time).
+   */
   if (host && winId && host.media) {
     const handlers = {};
     const ms = navigator.mediaSession;
@@ -479,7 +500,6 @@
       const set = ms.setActionHandler.bind(ms);
       ms.setActionHandler = (action, fn) => { handlers[action] = typeof fn === 'function' ? fn : null; try { set(action, fn); } catch (e) { /* not supported */ } setTimeout(tell, 0); };
     }
-    /** The element that played last. */
     let last = null;
     const isMedia = (el) => el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.muted;
     const ctl = {
@@ -510,16 +530,13 @@
     window.addEventListener('pagehide', () => host.media.report(winId, null));
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Reload keys
-  |--------------------------------------------------------------------------
-  |
-  | F5 and Ctrl+R inside an app reload that app (keeping what it hands to keepState), not the whole desktop. An app that
-  | uses the keys itself (Files refreshes the folder) cancels the event and keeps them. Ctrl+F5 and Ctrl+Shift+R still
-  | reload everything.
-  |
-  */
+  /**
+   * Reload keys
+   *
+   * F5 and Ctrl+R inside an app reload that app (keeping what it hands to keepState), not the whole desktop. An app that
+   * uses the keys itself (Files refreshes the folder) cancels the event and keeps them. Ctrl+F5 and Ctrl+Shift+R still
+   * reload everything.
+   */
   if (host && winId && host.win.reload) {
     window.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.shiftKey || e.altKey) return;
@@ -531,14 +548,11 @@
     });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | App switcher keys
-  |--------------------------------------------------------------------------
-  |
-  | Alt+` / Alt+Tab pressed inside an app go to the shell's window switcher.
-  |
-  */
+  /**
+   * App switcher keys
+   *
+   * Alt+` / Alt+Tab pressed inside an app go to the shell's window switcher.
+   */
   if (host && host.switcher) {
     document.addEventListener('keydown', (e) => {
       if ((e.altKey && (e.key === 'Tab' || e.code === 'Backquote')) || (e.key === 'Escape' && host.switcher.open)) {
@@ -548,19 +562,16 @@
     document.addEventListener('keyup', (e) => { if (e.key === 'Alt' && host.switcher.open) host.switcher.release(); }, true);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Tasks
-  |--------------------------------------------------------------------------
-  |
-  | The desktop asks every window now and then whether its page still answers (System Monitor's Not responding): the
-  | answer goes back from here. Ctrl+Shift+` or Ctrl+Shift+Esc in an app opens System Monitor, as on the desktop.
-  |
-  | Input in the app counts as someone using the desktop (usage tracking stops after 5 minutes without any). The bytes
-  | this window's page received (System Monitor › Performance › Network) are handed over every 2 seconds. Ctrl+Alt+S,
-  | PrtSc, Alt+PrtSc and Shift+PrtSc in an app take a screenshot, as on the desktop.
-  |
-  */
+  /**
+   * Tasks
+   *
+   * The desktop asks every window now and then whether its page still answers (System Monitor's Not responding): the
+   * answer goes back from here. Ctrl+Shift+` or Ctrl+Shift+Esc in an app opens System Monitor, as on the desktop.
+   *
+   * Input in the app counts as someone using the desktop (usage tracking stops after 5 minutes without any). The bytes
+   * this window's page received (System Monitor › Performance › Network) are handed over every 2 seconds. Ctrl+Alt+S,
+   * PrtSc, Alt+PrtSc and Shift+PrtSc in an app take a screenshot, as on the desktop.
+   */
   if (host) {
     window.addEventListener('message', (e) => {
       if (e.source === window.parent && e.data && e.data.los === 'ping') window.parent.postMessage({ los: 'pong' }, location.origin);
@@ -594,14 +605,19 @@
   const tasks = {
     /** The open windows: [{ id, app: { id, name, img }, title, dirty, min, max, focused, asleep, starting, responding, opened, rect }] */
     list: () => (host && host.tasks ? host.tasks.list() : []),
+
     /** What LiteOS keeps running in the background: [{ id, name, detail, since }] */
     services: () => (host && host.tasks ? host.tasks.services() : []),
+
     /** fn(list) whenever a window opens, closes, changes or stops answering. Returns a function that stops it. */
     watch: (fn) => (host && host.tasks ? host.tasks.subscribe(fn, winId) : () => {}),
+
     /** Bring a window to the front (restoring it when minimised). */
     focus: (id) => !!(host && host.tasks && host.tasks.focus(id)),
+
     /** Close a window as its close button does, asking about unsaved changes. -> Promise<boolean> */
     close: (id) => (host && host.tasks ? host.tasks.close(id) : Promise.resolve(false)),
+
     /** Close a window without asking. Ask the person first: unsaved changes are lost. -> Promise<boolean> */
     end: (id) => (host && host.tasks ? host.tasks.end(id) : Promise.resolve(false)),
   };
@@ -610,16 +626,19 @@
   const capture = {
     /** Whether this browser, on this address, can capture the screen (it needs HTTPS). */
     supported: () => !!(host && host.capture && host.capture.supported()),
+
     /**
      * Take one. opts: { mode: 'region' | 'window' | 'screen' | 'active', delay: seconds }. This window is hidden
      * while it is taken; it is saved in /Pictures/Screenshots and copied. -> { path, width, height, copied } | null
      */
     take: (opts) => (host && host.capture ? host.capture.take(opts || {}, winId) : Promise.resolve(null)),
+
     /**
      * Record the screen. opts: { mode: 'region' | 'window' | 'screen' }. The area and the sound are chosen on the
      * desktop; this window is hidden until it stops. Asked again while one is under way, it stops it.
      */
     record: (opts) => (host && host.capture && host.capture.record ? host.capture.record(opts || {}, winId) : Promise.resolve(null)),
+
     /** Whether a recording is under way. */
     get recording() { return !!(host && host.capture && host.capture.recording); },
   };
@@ -628,39 +647,45 @@
   const perf = {
     /** The last 5 minutes, every 2 seconds, oldest first: [{ t, mem, busy, lag, longest, tasks, rx, tx, fps }] */
     history: () => (host && host.perf ? host.perf.history() : []),
+
     /** { since, received, sent, memHigh } since the desktop started. */
     totals: () => (host && host.perf ? host.perf.totals() : null),
+
     /** fn(sample) every 2 seconds; the frame rate is counted only while something watches. Returns a function that stops it. */
     watch: (fn) => (host && host.perf ? host.perf.watch(fn, winId) : () => {}),
   };
 
-  /*
-  |--------------------------------------------------------------------------
-  | Dialogs
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Dialogs
+   *
+   * File, folder, confirm, prompt and alert dialogs, with browser fallbacks.
+   */
   const dialog = {
     /** Pick a file. opts: { title, accept: ['ldoc'], startIn: '/Documents' } -> path | null */
     open(opts) {
       if (host) return host.dialog.open(opts || {}, winId);
       return Promise.resolve(window.prompt('Path to open', (opts && opts.startIn) || '/Documents/'));
     },
+
     /** Pick a save location. opts: { title, defaultName, ext, startIn } -> path | null */
     save(opts) {
       if (host) return host.dialog.save(opts || {}, winId);
       return Promise.resolve(window.prompt('Save as', '/Documents/' + ((opts && opts.defaultName) || 'Untitled')));
     },
+
     /** Pick a folder. opts: { title, startIn } -> path | null */
     folder(opts) {
       if (host) return host.dialog.folder(opts || {}, winId);
       return Promise.resolve(window.prompt('Folder', '/'));
     },
+
     /** opts: { title, message, okLabel, danger } -> boolean */
     confirm(opts) {
       if (typeof opts === 'string') opts = { message: opts };
       if (host) return host.dialog.confirm(opts, winId);
       return Promise.resolve(window.confirm(opts.message || opts.title));
     },
+
     /** opts: { title, label, value, okLabel } -> string | null */
     prompt(opts) {
       if (typeof opts === 'string') opts = { label: opts };
@@ -721,11 +746,6 @@
     }, winId);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Popup menu helper
-  |--------------------------------------------------------------------------
-  */
   /**
    * Show a context menu at a MouseEvent or {x, y}. items: [{ label, icon, key, danger, disabled, checked, action }],
    * { label, icon, items: [...] } for a submenu, or 'sep' (see menu.js). opts: { onClose } (told once the menu goes,
@@ -733,7 +753,6 @@
    */
   function menu(items, at, opts) { return window.LOS_menu.open(items, at, opts && typeof opts.onClose === 'function' ? { onClose: opts.onClose } : undefined); }
   function closeMenu() { window.LOS_menu.close(); }
-
 
   /**
    * Clicking anywhere inside an app brings its window to the front and closes shell menus (launcher etc.). pointerdown
@@ -749,44 +768,43 @@
     else if (host && host.focusChanged) host.focusChanged();
   }, 0));
 
-  /*
-  |--------------------------------------------------------------------------
-  | The device (LiteLink)
-  |--------------------------------------------------------------------------
-  |
-  | On a LiteLink thin client, LiteLink gives every LiteOS frame its own window.LiteLink: the device's USB drives,
-  | sound, network, power, Bluetooth, printers… (docs/litelink-integration.md). OS.device wraps this frame's one.
-  | Everywhere else api is null, ready gives null and has() is false, so device features stay off on an ordinary PC.
-  |
-  */
+  /**
+   * The device (LiteLink)
+   *
+   * On a LiteLink thin client, LiteLink gives every LiteOS frame its own window.LiteLink: the device's USB drives,
+   * sound, network, power, Bluetooth, printers… (see docs/apps/development/litelink.md). OS.device wraps this frame's
+   * one. Everywhere else api is null, ready gives null and has() is false, so device features stay off on an ordinary
+   * PC.
+   */
   const LL = typeof window.LiteLink === 'object' && window.LiteLink && window.LiteLink.version >= 1 ? window.LiteLink : null;
   let devCaps = null;
   const devReady = LL ? Promise.resolve(LL.ready).then((c) => { devCaps = c || null; return devCaps; }, () => null) : Promise.resolve(null);
   const device = Object.freeze({
     /** window.LiteLink, or null off a LiteLink device. Check has() (after ready) before using an area. */
     get api() { return LL; },
+
     /** Resolves to the capabilities ({ storage, audio, network, power, print, … }), or null; never rejects. */
     ready: devReady,
+
     /** True once the device answered. */
     get available() { return !!devCaps; },
+
     /** What the device and this connection allow ({} until ready). */
     get capabilities() { return devCaps || {}; },
+
     /** Whether an area ('storage', 'audio', 'network', 'power', 'session', 'bluetooth', 'print', …) can be used. */
     has(area) { return !!(devCaps && devCaps[area]); },
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | The user's fonts
-  |--------------------------------------------------------------------------
-  |
-  | Fonts installed from Character Map are in /.apps/fonts/, listed in fonts.json ([{ family, style, weight, italic,
-  | file }]). Every LiteOS frame registers them as web fonts as it starts, so text set in one draws in any app; each is
-  | fetched only when something on the page uses it (a guest's, from the browser's drive, are read at once). The list
-  | is kept for the tab in sessionStorage and read again when Character Map installs or removes one (fonts.changed(),
-  | heard by every frame on the BroadcastChannel liteos.fonts).
-  |
-  */
+  /**
+   * The user's fonts
+   *
+   * Fonts installed from Character Map are in /.apps/fonts/, listed in fonts.json ([{ family, style, weight, italic,
+   * file }]). Every LiteOS frame registers them as web fonts as it starts, so text set in one draws in any app; each is
+   * fetched only when something on the page uses it (a guest's, from the browser's drive, are read at once). The list
+   * is kept for the tab in sessionStorage and read again when Character Map installs or removes one (fonts.changed(),
+   * heard by every frame on the BroadcastChannel liteos.fonts).
+   */
   const FONT_DIR = '/.apps/fonts';
   const fontFaces = [];
   function readFontList(fresh) {
@@ -823,6 +841,7 @@
   const fonts = Object.freeze({
     /** The installed fonts: [{ family, style, weight, italic, file }] (registered in this frame already). */
     list: () => fontsReady,
+
     /** After installing or removing one: every frame reads the list again. */
     changed() {
       fontsReady = readFontList(true).then(registerFonts);
@@ -831,11 +850,11 @@
     },
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Public API
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Public API
+   *
+   * window.LiteOS: the app, user, settings, open, notify, print and ready.
+   */
   const LiteOS = {
     device,
     inShell: !!host,
@@ -855,18 +874,25 @@
     closeMenu,
     util,
     fonts,
+
     /** An in-app toolbar glyph (LiteOS's own line icons). */
     icon: (name, size, cls) => window.LOS_icon(name, size, cls),
+
     /** A system icon's URL from the icon set, by role: LiteOS.sysIcon('place.downloads'). */
     sysIcon: (role, opts) => window.LOS_sysIcon(role, opts),
+
     /** A system icon for a glyph name or role, as markup (the set's file, or the glyph when the set has none). */
     sysGlyph: (name, size, cls) => window.LOS_sysGlyph(name, size, cls),
+
     /** A file or folder's icon from the icon set, as an <img>, size × size. */
     fileTile: (entry, size, cls) => window.LOS_fileTile(entry, size, cls),
+
     /** Open an app: LiteOS.open('documents', { path: '/Documents/a.ldoc' }) */
     open(appId, args) { if (host) host.openApp(appId, args || {}); else location.href = BASE + 'apps/' + appId + '?' + new URLSearchParams(args || {}); },
+
     /** Open a file with its default app. */
     openFile(path) { if (host) host.openFile(path); },
+
     /**
      * Notification. Second argument is a type ('info' | 'success' | 'error') or options:
      *   { type, title, image (URL or a drive path like '/Pictures/a.jpg'), imageShape: 'round',
@@ -879,14 +905,17 @@
       o.win = winId;
       if (host) host.notify(message, o); else console.log('[notify]', o.title || '', message);
     },
+
     /** The signed-in session: lock the screen, or sign out (the shell asks first about unsaved changes). */
     session: {
       lock() { if (host && host.lock) host.lock(); },
       signOut() { if (host && host.signOut) host.signOut(); },
     },
+
     /** Save user settings (partial). */
     saveSettings(changes) { return host ? host.saveSettings(changes) : api('settings.save', { settings: changes }); },
     onSettings(fn) { listeners.push(fn); },
+
     /**
      * Print a PDF (Blob, ArrayBuffer or bytes) with LiteOS's print dialog: on a LiteLink device that allows printing,
      * it lists the device's printers and sends it. opts: { title, copies, pages ('1-3,5') } (copies and pages are where
@@ -895,12 +924,16 @@
      * the app's own way (window.print()), as before.
      */
     print(pdf, opts) { return host && host.print ? host.print.print(pdf, opts || {}, winId) : Promise.resolve(false); },
+
     /** Whether print() will show LiteOS's print dialog (a LiteLink device that allows printing). */
     canPrint() { return host && host.print ? host.print.available() : Promise.resolve(false); },
+
     /** The signed-in user's documents still waiting or printing: [{ job, printer, title, state, message }]. */
     printJobs() { return host && host.print ? host.print.jobs() : Promise.resolve([]); },
+
     /** Cancel one of them. */
     cancelPrintJob(job) { return host && host.print ? host.print.cancel(job) : Promise.reject(new Error('Printing isn’t available here.')); },
+
     /** Run fn once the DOM is ready and the theme is applied. */
     ready(fn) {
       const run = async () => {

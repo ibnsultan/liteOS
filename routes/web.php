@@ -25,5 +25,9 @@ Route::middleware(EnsureSetUp::class)->group(function () {
     });
 });
 
-// what the running desktop asks about its session, answered in JSON (prefix /auth, names auth.*)
+/**
+ * Session API
+ *
+ * What the running desktop asks about its session, answered in JSON (prefix /auth, names auth.*).
+ */
 Route::prefix('auth')->group(fn () => AuthController::routes());

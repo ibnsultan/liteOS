@@ -5,51 +5,56 @@ namespace App\Support;
 use Closure;
 use Symfony\Component\HttpFoundation\IpUtils;
 
-// The guard for every request LiteOS makes to the web for a user (downloads, frame checks, the stream relay): only
-// http and https, no credentials in the address, and the host must resolve to public IP addresses only. The address
-// that passed the check is pinned for the request (curl's resolve list), so a second DNS answer can't swap in a
-// private one (DNS rebinding). Redirects are checked again hop by hop by the callers.
+/**
+ * PublicAddress
+ *
+ * The guard for every request LiteOS makes to the web for a user (downloads, frame checks, the stream relay): only
+ * http and https, no credentials in the address, and the host must resolve to public IP addresses only. The address
+ * that passed the check is pinned for the request (curl's resolve list), so a second DNS answer can't swap in a
+ * private one (DNS rebinding). Redirects are checked again hop by hop by the callers.
+ */
 class PublicAddress
 {
     const MAX_REDIRECTS = 5;
 
-    // Addresses that aren't on the public internet, from the IANA special-purpose address registries (the entries that
-    // aren't globally reachable). PHP's private and reserved filters miss several of them (carrier-grade NAT, which
-    // holds some clouds' metadata address 100.100.100.200, benchmarking, multicast, and the IPv6 ranges that carry an
-    // IPv4 address inside), so they are listed here rather than left to what a PHP build counts as reserved.
-    // https://www.iana.org/assignments/iana-ipv4-special-registry and .../iana-ipv6-special-registry
+    /**
+     * Addresses that aren't on the public internet, from the IANA special-purpose address registries (the entries that
+     * aren't globally reachable): the IPv4 ranges first, then the IPv6 ones. PHP's private and reserved filters miss
+     * several of them (carrier-grade NAT, which holds some clouds' metadata address 100.100.100.200, benchmarking,
+     * multicast, and the IPv6 ranges that carry an IPv4 address inside), so they are listed here rather than left to
+     * what a PHP build counts as reserved.
+     * https://www.iana.org/assignments/iana-ipv4-special-registry and .../iana-ipv6-special-registry
+     */
     const BLOCKED = [
-        // IPv4
-        '0.0.0.0/8',        // "this network"
-        '10.0.0.0/8',       // private
-        '100.64.0.0/10',    // carrier-grade NAT
-        '127.0.0.0/8',      // loopback
-        '169.254.0.0/16',   // link-local
-        '172.16.0.0/12',    // private
-        '192.0.0.0/24',     // IETF protocol assignments
-        '192.0.2.0/24',     // documentation
-        '192.88.99.0/24',   // 6to4 relay
-        '192.168.0.0/16',   // private
-        '198.18.0.0/15',    // benchmarking
-        '198.51.100.0/24',  // documentation
-        '203.0.113.0/24',   // documentation
-        '224.0.0.0/4',      // multicast
-        '240.0.0.0/4',      // reserved, and the broadcast address
-        // IPv6
-        '::/96',            // unspecified, loopback and IPv4-compatible
-        '::ffff:0:0/96',    // IPv4-mapped
-        '64:ff9b::/96',     // NAT64
-        '64:ff9b:1::/48',   // local NAT64
-        '100::/64',         // discard
-        '2001::/32',        // Teredo
-        '2001:2::/48',      // benchmarking
-        '2001:10::/28',     // ORCHID
-        '2001:db8::/32',    // documentation
-        '2002::/16',        // 6to4
-        'fc00::/7',         // unique local
-        'fe80::/10',        // link-local
-        'fec0::/10',        // site-local
-        'ff00::/8',         // multicast
+        '0.0.0.0/8',
+        '10.0.0.0/8',
+        '100.64.0.0/10',
+        '127.0.0.0/8',
+        '169.254.0.0/16',
+        '172.16.0.0/12',
+        '192.0.0.0/24',
+        '192.0.2.0/24',
+        '192.88.99.0/24',
+        '192.168.0.0/16',
+        '198.18.0.0/15',
+        '198.51.100.0/24',
+        '203.0.113.0/24',
+        '224.0.0.0/4',
+        '240.0.0.0/4',
+        '::/96',
+        '::ffff:0:0/96',
+        '64:ff9b::/96',
+        '64:ff9b:1::/48',
+        '100::/64',
+        '2001::/32',
+        '2001:2::/48',
+        '2001:10::/28',
+        '2001:db8::/32',
+        '2002::/16',
+        'fc00::/7',
+        'fe80::/10',
+        'fec0::/10',
+        'ff00::/8',
     ];
 
     /** @var (Closure(string): list<string>)|null replaces DNS in tests */
@@ -113,7 +118,6 @@ class PublicAddress
             return $origin.$path.$ref;
         }
 
-        // relative to the folder, with ./ and ../ worked out
         $out = [];
         foreach (explode('/', substr($path, 0, (int) strrpos($path, '/') + 1).$ref) as $segment) {
             if ($segment === '..') {

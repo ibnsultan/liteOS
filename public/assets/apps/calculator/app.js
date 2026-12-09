@@ -1,14 +1,12 @@
-/*
-|--------------------------------------------------------------------------
-| LiteOS Calculator: Standard, Scientific, Programmer, Date and Converter modes in one small window
-|--------------------------------------------------------------------------
-|
-| The numbers are decimal.js's exact decimals (programmer: BigInt words), the keypad logic is engine.js, the number
-| systems and functions are modes.js, units and dates are convert.js. This file draws the modes and wires keys, the
-| keyboard, the history and memory pane and the menus. History, memory and the choices made (mode, angle unit,
-| units) are kept in /.apps/calculator/state.json on the drive.
-|
-*/
+/**
+ * Calculator
+ *
+ * Standard, Scientific, Programmer, Date and Converter modes in one small window. The numbers are decimal.js's exact
+ * decimals (programmer: BigInt words), the keypad logic is engine.js, the number systems and functions are modes.js,
+ * units and dates are convert.js. This file draws the modes and wires keys, the keyboard, the history and memory pane
+ * and the menus. History, memory and the choices made (mode, angle unit, units) are kept in
+ * /.apps/calculator/state.json on the drive.
+ */
 LiteOS.ready((OS) => {
   'use strict';
 
@@ -18,6 +16,7 @@ LiteOS.ready((OS) => {
   const U = OS.util;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = U.escape;
+
   /**
    * Mica: inside the desktop with Transparency effects on, the window is frosted glass and the page lets it through.
    */
@@ -26,6 +25,7 @@ LiteOS.ready((OS) => {
   const STATE_DIR = '/.apps/calculator';
   const STATE_FILE = STATE_DIR + '/state.json';
   const MAX_HISTORY = 50;
+
   /** The history and memory pane sits beside the keypad from this width. */
   const WIDE = 620;
 
@@ -33,7 +33,6 @@ LiteOS.ready((OS) => {
     ['standard', 'Standard'], ['scientific', 'Scientific'], ['programmer', 'Programmer'], ['date', 'Date calculation'],
   ];
   const P = window.LOS_ICON_PATHS || {};
-  /** The modes' glyphs (in-app icons, drawn as LiteOS's line icons), under names of Calculator's own. */
   const GLYPHS = {
     standard: 'M6 3h12v18H6z M9 6h6v3H9z M9 13h.01 M12 13h.01 M15 13h.01 M9 17h.01 M12 17h.01 M15 17h.01',
     scientific: 'M9 3h6 M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3 M7.5 15h9',
@@ -60,12 +59,11 @@ LiteOS.ready((OS) => {
 
   const modeName = (m) => (C.UNITS[m] ? C.UNITS[m].name : (MODES.find((x) => x[0] === m) || MODES[0])[1]);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Number formatting
-  |--------------------------------------------------------------------------
-  */
-  /** The separators of the user's language. */
+  /**
+   * Number formatting
+   *
+   * Locale separators, digit grouping per base, and reading pasted numbers.
+   */
   const sep = (() => {
     const parts = new Intl.NumberFormat(navigator.language || undefined).formatToParts(1234567.5);
     return {
@@ -85,12 +83,14 @@ LiteOS.ready((OS) => {
     return (p.neg ? '−' : '') + (p.exp === null ? groupInt(p.int, 3, sep.group) : p.int) + (p.frac ? sep.decimal + p.frac : (state.fe && p.exp !== null ? sep.decimal : '')) +
       (p.exp === null ? '' : 'e' + (p.exp < 0 ? '−' : '+') + Math.abs(p.exp));
   }
+
   /** What's being typed, grouped as it's typed ("1,234.50", "1.2e+5"). */
   function fmtTyped(s) {
     const r = /^(-?)(\d*)(\.?)(\d*)(?:e([+-])(\d*))?$/i.exec(s);
     if (!r) return s;
     return (r[1] ? '−' : '') + groupInt(r[2] || '0', 3, sep.group) + (r[3] ? sep.decimal : '') + r[4] + (r[5] ? 'e' + (r[5] === '-' ? '−' : '+') + r[6] : '');
   }
+
   /** A programmer value in a radix, grouped: hex and binary by 4, octal by 3, decimal by thousands. */
   function fmtProg(v, radix) {
     const s = M.show(v, radix, prog.bits);
@@ -99,6 +99,7 @@ LiteOS.ready((OS) => {
     const g = radix === 'dec' ? groupInt(body, 3, sep.group) : radix === 'oct' ? groupInt(body, 3, ' ') : groupInt(body, 4, ' ');
     return (neg ? '−' : '') + g;
   }
+
   /** Text a user typed or pasted, as a decimal: their separators, a minus sign, an exponent. */
   function parseLoose(text) {
     let t = String(text).trim().replace(/[−]/g, '-').replace(/\s/g, '');
@@ -107,24 +108,23 @@ LiteOS.ready((OS) => {
     return D.parse(t);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | State
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * State
+   *
+   * - paneOpen: the pane over the keypad (narrow windows).
+   * - paneHidden: the pane beside the keypad put away (wide windows).
+   * - history: [{ expr, v: Dec }]
+   * - memory: [Dec]
+   */
   const state = {
     mode: 'standard',
     angle: 'deg',
     fe: false,
     second: false,
     tab: 'history',
-    /** The pane over the keypad (narrow windows). */
     paneOpen: false,
-    /** The pane beside the keypad put away (wide windows). */
     paneHidden: false,
-    /** [{ expr, v: Dec }] */
     history: [],
-    /** [Dec] */
     memory: [],
   };
   const prog = { bits: 64, radix: 'dec', pad: false };
@@ -148,11 +148,11 @@ LiteOS.ready((OS) => {
   const engine = () => engines[state.mode] || null;
   const isDecimal = () => state.mode === 'standard' || state.mode === 'scientific';
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keeping state
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Keeping state
+   *
+   * Saves mode, angle, history, memory and units to a file, and loads them.
+   */
   async function load() {
     try {
       const r = await OS.fs.read(STATE_FILE, { track: false });
@@ -169,6 +169,7 @@ LiteOS.ready((OS) => {
     } catch (e) { /* first start, or an unreadable file: start afresh */ }
   }
   let saving = Promise.resolve();
+
   /** When the write fails, the folder isn't there yet: it is made and the write tried again. */
   function save() {
     const data = {
@@ -188,12 +189,11 @@ LiteOS.ready((OS) => {
   const saveSoon = U.debounce(save, 800);
   OS.win.keepState(() => ({ mode: state.mode, paneOpen: state.paneOpen, tab: state.tab, compact }));
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keys
-  |--------------------------------------------------------------------------
-  */
-  /** [key, label, class, aria-label] */
+  /**
+   * Keys
+   *
+   * The Standard, Scientific and Programmer keypads and the memory keys.
+   */
   const K = (k, label, cls, aria) => ({ k, label, cls: cls || '', aria });
   const n = (d) => K(d, d, 'num');
   const sup = (base, s) => base + '<sup>' + s + '</sup>';
@@ -238,11 +238,11 @@ LiteOS.ready((OS) => {
   const keyHtml = (k) => '<button type="button" class="key ' + k.cls + '" data-k="' + esc(k.k) + '"' + (k.aria ? ' aria-label="' + esc(k.aria) + '"' : '') +
     (/\boff\b/.test(k.cls) ? ' disabled' : '') + '>' + k.label + '</button>';
 
-  /*
-  |--------------------------------------------------------------------------
-  | Drawing the modes
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Drawing the modes
+   *
+   * The keypad, the display (shrunk to fit) and Programmer's bit pad.
+   */
   const main = $('#main');
 
   function render() {
@@ -318,7 +318,6 @@ LiteOS.ready((OS) => {
       renderBits();
     }
   }
-  /** Shrink the big number until it fits the width. */
   function fit(el) {
     const max = state.mode === 'standard' ? 46 : 38;
     let size = max;
@@ -349,11 +348,11 @@ LiteOS.ready((OS) => {
     el.innerHTML = html;
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keypad actions
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Keypad actions
+   *
+   * Each key's effect: digits, operators, functions, memory and mode toggles.
+   */
   const UNARY_LABEL = {
     sqr: 'sqr', cube: 'cube', sqrt: '√', cuberoot: 'cuberoot', recip: '1/', abs: 'abs', floor: 'floor', ceil: 'ceil', fact: 'fact',
     pow10: '10^', pow2: '2^', exp: 'e^', log: 'log', ln: 'ln', dms: 'dms', deg: 'degrees',
@@ -392,22 +391,20 @@ LiteOS.ready((OS) => {
     announce(k);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Screen readers
-  |--------------------------------------------------------------------------
-  |
-  | Every key has a name (Plus, Square root…). After a key, what changed is said once through a polite live region:
-  | "Display is 42" for digits, and with the expression for operators and functions ("Expression is 6 × 7 =,
-  | Display is 42"). Memory keys say what they did.
-  |
-  */
+  /**
+   * Screen readers
+   *
+   * Every key has a name (Plus, Square root…). After a key, what changed is said once through a polite live region:
+   * "Display is 42" for digits, and with the expression for operators and functions ("Expression is 6 × 7 =,
+   * Display is 42"). Memory keys say what they did.
+   */
   const sayEl = $('#say');
   let sayTimer = 0;
   function say(text) {
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => { sayEl.textContent = ''; setTimeout(() => { sayEl.textContent = text; }, 30); }, 100);
   }
+
   function announce(k) {
     const v = $('#value');
     if (!v) return;
@@ -507,12 +504,11 @@ LiteOS.ready((OS) => {
     OS.menu([{ header: 'Arithmetic' }, it('lsh', 'Shift left'), it('rsh', 'Shift right'), { header: 'Circular' }, it('rol', 'Rotate left'), it('ror', 'Rotate right')], below(b));
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Smooth scrolling
-  |--------------------------------------------------------------------------
-  */
-  /** Mouse-wheel steps glide to where they'd land instead of jumping (not with reduced motion). */
+  /**
+   * Smooth scrolling
+   *
+   * Mouse-wheel steps glide to where they'd land instead of jumping (not with reduced motion).
+   */
   function smoothWheel(el) {
     let target = null;
     let raf = 0;
@@ -533,16 +529,13 @@ LiteOS.ready((OS) => {
     }, { passive: false });
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The mode drop-down
-  |--------------------------------------------------------------------------
-  |
-  | A flyout over the mode's name, the current mode where the name is (as a Windows combo box opens), as tall as
-  | the window allows and scrolling past that. Arrow keys, Home and End move; Enter picks; Escape or a click outside
-  | closes.
-  |
-  */
+  /**
+   * The mode drop-down
+   *
+   * A flyout over the mode's name, the current mode where the name is (as a Windows combo box opens), as tall as
+   * the window allows and scrolling past that. Arrow keys, Home and End move; Enter picks; Escape or a click outside
+   * closes.
+   */
   const modeBtn = $('#modeBtn');
   $('#modeCaret').outerHTML = OS.icon('down', 14);
   let modes = null;
@@ -551,6 +544,7 @@ LiteOS.ready((OS) => {
     return '<button type="button" class="mode-row' + (on ? ' on' : '') + '" role="option" aria-selected="' + on + '" data-mode="' + id + '">' +
       OS.icon(glyph(id), 18) + '<span>' + esc(label) + '</span></button>';
   }
+
   /** Puts the current row over the button; what doesn't fit above or below scrolls. */
   function openModes() {
     closeModes();
@@ -614,11 +608,11 @@ LiteOS.ready((OS) => {
     saveSoon();
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Converter
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Converter
+   *
+   * Unit categories, the from and to values, and the converter's own keypad.
+   */
   function setCategory(cat) {
     const u = C.UNITS[cat];
     const p = conv.picked[cat] || {};
@@ -681,6 +675,7 @@ LiteOS.ready((OS) => {
     renderConverter();
     saveSoon();
   }
+
   /** Clicking the other side makes it the one typed into, starting from what it shows. */
   main.addEventListener('click', (ev) => {
     if (!main.querySelector('.conv')) return;
@@ -705,11 +700,11 @@ LiteOS.ready((OS) => {
     if (b && !b.disabled) convPress(b.dataset.k);
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Date calculation
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Date calculation
+   *
+   * Difference between dates, adding or subtracting days, and the date picker.
+   */
   const longDate = (x) => new Date(x.y, x.m, x.d).toLocaleDateString(navigator.language || undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   function renderDate() {
@@ -819,18 +814,16 @@ LiteOS.ready((OS) => {
     btn.setAttribute('aria-expanded', 'true');
     picker = { el, btn };
   }
+
   /** The date buttons are drawn again after a pick: focus the new one. */
   function btnRefocus(btn) { const k = btn.dataset.date; const nb = k && main.querySelector('[data-date="' + k + '"]'); if (nb) nb.focus(); }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Combo box
-  |--------------------------------------------------------------------------
-  |
-  | As in Settings: a button showing the choice, opening a flyout of choices under it. Arrow keys, Home and End and
-  | a letter move; Enter or Space picks; Escape or a click outside closes.
-  |
-  */
+  /**
+   * Combo box
+   *
+   * As in Settings: a button showing the choice, opening a flyout of choices under it. Arrow keys, Home and End and
+   * a letter move; Enter or Space picks; Escape or a click outside closes.
+   */
   function comboHtml(id, opts, value, aria) {
     const cur = opts.find((o) => o[0] === value) || opts[0];
     return '<button type="button" class="combo" id="' + id + '" data-value="' + esc(cur[0]) + '" aria-haspopup="listbox" aria-expanded="false" aria-label="' + esc(aria) + '">' +
@@ -918,11 +911,11 @@ LiteOS.ready((OS) => {
   }, true);
   window.addEventListener('resize', () => { closeCombo(); closePicker(); });
 
-  /*
-  |--------------------------------------------------------------------------
-  | History and memory pane
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * History and memory pane
+   *
+   * The pane beside or over the keypad, with its History and Memory tabs.
+   */
   const pane = $('#pane');
   smoothWheel($('#paneList'));
   const paneBtn = $('#paneBtn');
@@ -930,8 +923,10 @@ LiteOS.ready((OS) => {
   $('#paneClear').innerHTML = OS.icon('trash', 16);
 
   function wide() { return document.body.clientWidth >= WIDE; }
-  /** Whether the pane shows: beside the keypad in a wide window (unless put away), over it in a narrow one when opened. */
+
+  /** Whether the pane shows: beside the keypad in a wide window (unless put away), over it in a narrow one if opened. */
   function paneShown() { return isDecimal() && !compact && (wide() ? !state.paneHidden : state.paneOpen); }
+
   /** Over the keypad only, as Windows does: the display and the memory keys stay in sight. */
   function layoutPane() {
     const has = isDecimal();
@@ -949,6 +944,7 @@ LiteOS.ready((OS) => {
     if (shownBefore !== show) { shownBefore = show; setMenus(); }
   }
   let shownBefore = null;
+
   /** In a narrow window the history button shows history over the keypad (M▾ shows memory). */
   function togglePane() {
     if (wide()) { state.paneHidden = !state.paneHidden; saveSoon(); } else {
@@ -1010,18 +1006,16 @@ LiteOS.ready((OS) => {
   function closeOverPane() { if (!wide() && state.paneOpen) { state.paneOpen = false; layoutPane(); } }
   paneBtn.addEventListener('click', togglePane);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keep on top
-  |--------------------------------------------------------------------------
-  |
-  | Standard only, inside the desktop, as Windows' Calculator: the window becomes small and stays above the other
-  | windows (OS.win.compact), with the display and the keys alone. The button, or Alt+Up and Alt+Down, switch.
-  |
-  */
+  /**
+   * Keep on top
+   *
+   * Standard only, inside the desktop, as Windows' Calculator: the window becomes small and stays above the other
+   * windows (OS.win.compact), with the display and the keys alone. The button, or Alt+Up and Alt+Down, switch.
+   */
   const topBtn = $('#topBtn');
   let compact = false;
   const canCompact = () => OS.inShell && state.mode === 'standard';
+
   function setCompact(on) {
     on = !!on && canCompact();
     if (on === compact) return;
@@ -1048,11 +1042,11 @@ LiteOS.ready((OS) => {
     if (state.paneOpen && !wide() && !pane.contains(e.target) && !paneBtn.contains(e.target)) { state.paneOpen = false; layoutPane(); }
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Clipboard
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Clipboard
+   *
+   * Copies the display, and pastes a number into the current mode.
+   */
   async function copy() {
     let text = '';
     const e = engine();
@@ -1086,12 +1080,13 @@ LiteOS.ready((OS) => {
     pasteText(e.clipboardData.getData('text'));
   });
 
-  /*
-  |--------------------------------------------------------------------------
-  | Keyboard
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Keyboard
+   *
+   * Keys for digits, operators, memory (Ctrl), modes (Alt) and the converter.
+   */
   const KEYMAP = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '=': '=', Enter: '=', Backspace: 'back', Escape: 'c', Delete: 'ce', '(': '(', ')': ')', F9: 'neg' };
+
   /** Alt+1… switches modes; Alt+Up keeps Standard on top, Alt+Down goes back. Ctrl+V is left to the paste event. */
   document.addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('input, .st-flyout')) return;
@@ -1135,6 +1130,7 @@ LiteOS.ready((OS) => {
     press(k);
     flash(k);
   });
+
   /** The key pressed on the keyboard shows pressed on the keypad for a moment. */
   function flash(k) {
     const b = main.querySelector('.key[data-k="' + CSS.escape(k) + '"]');
@@ -1143,11 +1139,11 @@ LiteOS.ready((OS) => {
     setTimeout(() => b.classList.remove('down'), 120);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Menus
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Menus
+   *
+   * The Edit menu (Copy, Paste) and the View menu (modes, Keep on top, pane).
+   */
   function setMenus() {
     const mode = ([id, label], i) => ({ label, icon: glyph(id), checked: state.mode === id, key: i < 4 ? 'Alt+' + (i + 1) : undefined, action: () => setMode(id) });
     OS.win.setMenus([
@@ -1165,11 +1161,11 @@ LiteOS.ready((OS) => {
     ]);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Start
-  |--------------------------------------------------------------------------
-  */
+  /**
+   * Start
+   *
+   * Sets the title, loads the saved state, restores the window and draws.
+   */
   OS.win.setTitle('Calculator');
   const restored = OS.win.restored;
   load().then(() => {

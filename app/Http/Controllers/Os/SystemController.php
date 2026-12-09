@@ -11,8 +11,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-// Settings for the whole instance, for administrators (/os/system, behind the "admin" gate): the instance name and
-// the default storage quota, plus facts shown on Settings › System (version, PHP, largest upload, accounts).
+/**
+ * SystemController
+ *
+ * Settings for the whole instance, for administrators (/os/system, behind the "admin" gate): the instance name and the
+ * default storage quota, plus facts shown on Settings › System (version, PHP, largest upload, accounts). "apps" is
+ * every installed app, switched off or not, for the lists where administrators choose apps.
+ */
 class SystemController extends Controller
 {
     public function get(): JsonResponse

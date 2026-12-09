@@ -13,18 +13,22 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
-// The built-in Guest account (App\Support\Guest, docs/account-types.md): off until an administrator turns it on, then
-// anyone signs in from the sign-in screen without a password; it has no drive on the server, can't lock, and gets web
-// access and apps from the system settings.
+/**
+ * GuestTest
+ *
+ * The built-in Guest account (App\Support\Guest): off until an administrator turns it on, then anyone signs in from
+ * the sign-in screen without a password; it has no drive on the server, can't lock, and gets web access and apps from
+ * the system settings.
+ */
 class GuestTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** Makes an administrator first: an instance with no accounts sends everyone to first-run setup. */
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('drives');
-        // an instance with no accounts sends everyone to first-run setup
         User::factory()->admin()->create(['username' => 'owner']);
     }
 
@@ -43,6 +47,7 @@ class GuestTest extends TestCase
         $this->assertGuest();
     }
 
+    /** Nothing is made on the drives disk, and the device doesn't remember the guest as its last account. */
     public function test_turning_guest_on_offers_it_on_the_sign_in_screen(): void
     {
         $this->turnOn();
@@ -50,7 +55,6 @@ class GuestTest extends TestCase
         $this->get('/login')->assertSee('Sign in as guest');
         $this->post('/login/guest')->assertRedirect('/');
         $this->assertAuthenticatedAs(Guest::account());
-        // nothing is made on the drives disk, and the device doesn't remember the guest as its last account
         $this->assertFalse(Storage::disk('drives')->exists('guest'));
     }
 
@@ -63,6 +67,7 @@ class GuestTest extends TestCase
         $this->assertGuest();
     }
 
+    /** Forgetting the guards makes the next request read the account again, as a real one would. */
     public function test_turning_guest_off_ends_guest_sessions(): void
     {
         $guest = $this->turnOn();
@@ -70,7 +75,6 @@ class GuestTest extends TestCase
         $this->assertAuthenticatedAs($guest);
 
         SystemSettings::save(['guestEnabled' => false]);
-        // the next request reads the account again, as a real one would
         $this->app['auth']->forgetGuards();
 
         $this->getJson('/os/settings/get')->assertUnauthorized();
@@ -159,11 +163,11 @@ class GuestTest extends TestCase
         Accounts::update(User::query()->where('username', 'owner')->first(), ['role' => 'user']);
     }
 
+    /** A typed address or a new tab (and a browser that doesn't say) goes back to the desktop. */
     public function test_a_guest_opens_apps_only_in_the_desktops_windows(): void
     {
         $this->actingAs($this->turnOn());
 
-        // a typed address or a new tab (and a browser that doesn't say) goes back to the desktop
         $this->withHeader('Sec-Fetch-Dest', 'document')->get('/apps/settings')->assertRedirect('/');
         $this->get('/apps/settings')->assertRedirect('/');
         $this->withHeader('Sec-Fetch-Dest', 'iframe')->get('/apps/settings')->assertOk();
@@ -176,8 +180,12 @@ class GuestTest extends TestCase
         $this->withHeader('Sec-Fetch-Dest', 'document')->get('/apps/settings')->assertOk();
     }
 
-    // ------------------------------------------------------------ files and settings in the browser
-
+    /**
+     * Files and settings in the browser
+     *
+     * Scripts that run before the desktop asks the server know the account, to keep its browser storage apart and to
+     * leave out a LiteLink device's USB drives.
+     */
     public function test_pages_tell_the_browser_to_keep_a_guests_files_itself(): void
     {
         $this->actingAs($this->turnOn());
@@ -188,8 +196,6 @@ class GuestTest extends TestCase
 
         $this->assertTrue($config['guest']);
         $this->assertStringContainsString('assets/js/guest-drive.js', $page);
-        // scripts that run before the desktop asks the server know the account, to keep its browser storage apart
-        // and to leave out a LiteLink device's USB drives
         $this->assertSame('guest', $config['account']);
         $this->assertFalse($config['can']['usb']);
         $this->assertFalse($config['can']['settingsDevice']);
