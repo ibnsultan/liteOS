@@ -847,9 +847,9 @@ LiteOS.ready((OS) => {
   }
 
   /**
-   * Justified rows, like Google Photos: photos keep their shape, every full row is filled edge to
-   * edge, and no row is taller than ROW_H (a row that can't be filled, like the last, stays at ROW_H). The last tile
-   * of a full row soaks up rounding.
+   * Justified rows, like Google Photos: photos keep their shape, every full row is filled edge to edge, and no row is
+   * taller than ROW_H (a row that can't be filled, like the last, stays at ROW_H). The last tile of a full row soaks up
+   * rounding.
    */
   function justifyPhotos() {
     const GAP = 4;
@@ -937,11 +937,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
-   * showPhoto
-   *
-   * A photo on a USB stick (LiteLink device) is read from the stick first; a stick's photo is read when shown, so the
-   * next one is loaded ahead only when it isn't on a stick. Built-in wallpapers aren't files on the drive, and nothing
-   * is deleted from a USB stick.
+   * A photo on a USB stick (LiteLink device) is read from the stick when shown, so the next one is loaded ahead only
+   * when it isn't on a stick. Built-in wallpapers aren't files on the drive, and nothing is deleted from a USB stick.
    */
   function showPhoto(i) {
     const n = PV.list.length;
@@ -1166,9 +1163,10 @@ LiteOS.ready((OS) => {
   const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'Channel'; } };
 
   /**
-   * Read the start of a web address (directly when the server allows it, otherwise through
-   * the LiteOS relay). Stops early when it is clearly a media stream, not a playlist.
-   * -> { text, isList }
+   * Reads the start of a web address (directly when the server allows it, otherwise through the LiteOS relay). Stops
+   * early when it is clearly a media stream, not a playlist.
+   *
+   * @return {Promise<{ text: string, isList: boolean }>}
    */
   async function sniff(url) {
     const read = async (res) => {
@@ -1331,8 +1329,6 @@ LiteOS.ready((OS) => {
   let tvVisible = [];
 
   /**
-   * renderTv
-   *
    * Which channels to show is a plain dropdown, only when there is more than one choice. The search is shown but
    * disabled until there are channels.
    */
@@ -1568,8 +1564,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
-   * Draw `video` into a 320×200 picture and keep it for channel `url`; false when it can't (e.g. a picture the browser
-   * won't let us read).
+   * Draws `video` into a 320×200 picture and keeps it for channel `url`; false when it can't (e.g. a picture the
+   * browser won't let us read).
    */
   async function saveShot(url, video) {
     try {

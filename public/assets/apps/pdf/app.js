@@ -195,6 +195,11 @@ LiteOS.ready((OS) => {
    *
    * Jumps by links and the outline go into the back and forward history. The layers are built once the pages are
    * set up: the viewer's layer settings exist from there.
+   *
+   * - maxCanvasPixels: thin clients have about 2 GB, so no page canvas is over 16 megapixels (the viewer draws a
+   *   sharper detail of the part on screen when zoomed past that).
+   * - imagesRightClickMinSize: set so pdf.js records where each picture sits on a page, which the reading colours
+   *   leave be.
    */
   async function ensureViewer() {
     await loadPdfJs();
@@ -251,6 +256,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
+   * Opening
+   *
    * openPath
    *
    * Asks for the file's details and the PDF engine at the same time (each a request of its own). With nothing open
@@ -559,8 +566,8 @@ LiteOS.ready((OS) => {
   /**
    * renderStart
    *
-   * The main folders and the drives, flat: a folder inside one lights the one it's in. Narrow windows fold the side
-   * bar to its icons: the toggle at its foot opens it over the page, which keeps its size.
+   * The main folders and the drives are listed flat: a folder inside one lights the one it's in. Narrow windows fold
+   * the side bar to its icons: the toggle at its foot opens it over the page, which keeps its size.
    */
   async function renderStart() {
     const cur = home.view === 'folder' && home.folder ? rootOf(home.folder).path : null;

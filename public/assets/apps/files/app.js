@@ -538,6 +538,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
+   * Data
+   *
    * Home keeps Quick access in pin order, then Recent, newest first. This PC lists My drive first, then the USB drives.
    */
   function sorted(list) {

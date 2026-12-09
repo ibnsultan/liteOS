@@ -93,12 +93,12 @@ window.PVOrganize = function (ctx) {
     grid.innerHTML = '';
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | The grid
-  |--------------------------------------------------------------------------
-  */
-  const thumbObserver = new IntersectionObserver((entries) => {
+  /**
+   * The grid
+   *
+   * Page tiles, thumbnails drawn as they come into view, status and buttons.
+   */
+  const thumbObserver =new IntersectionObserver((entries) => {
     entries.forEach((en) => { if (en.isIntersecting) drawThumb(en.target); });
   }, { root: grid, rootMargin: '400px 0px' });
 
