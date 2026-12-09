@@ -11,10 +11,8 @@
   /**
    * withDuration
    *
-   * The browser's WebM has no length written in it (it is written as it goes), so players can't seek it until it has
-   * played through. This writes the length into the file's Info: the header is read, Info is rebuilt with a Duration
-   * (in its own timecode units), and the rest of the file is kept as it is. A file that isn't laid out as expected
-   * comes back unchanged.
+   * Writes the length into the file's Info: the header is read, Info is rebuilt with a Duration (in its own timecode
+   * units), and the rest of the file is kept as it is. A file that isn't laid out as expected comes back unchanged.
    *
    * The elements looked for are EBML (0x1A45DFA3), Segment (0x18538067), Info (0x1549A966) and, in Info,
    * TimecodeScale (0x2AD7B1); an old Duration (0x4489) goes. A cluster before any Info leaves the file as it is.

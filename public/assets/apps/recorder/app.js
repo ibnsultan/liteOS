@@ -80,11 +80,12 @@ LiteOS.ready((OS) => {
     'sr-expand': 'M14 4h6v6 M20 4l-6.5 6.5 M10 20H4v-6 M4 20l6.5-6.5',
   });
   const ico = (n, s) => OS.icon(n, s || 17);
+  $('#menuBtn').innerHTML = ico('sr-menu', 18);
+
   /**
    * A narrow window shows one pane at a time: the page (a recording, recording, or ready to record) or the list, which
    * the menu button in the title bar opens and closes (the panes slide in).
    */
-  $('#menuBtn').innerHTML = ico('sr-menu', 18);
   function setPage(on) {
     document.body.classList.toggle('sr-page', !!on);
     $('#menuBtn').setAttribute('aria-expanded', String(!on));
@@ -548,6 +549,46 @@ LiteOS.ready((OS) => {
     } catch (e) { return undefined; }
   }
   const keep = (key, value) => idb('readwrite', (s) => s.put(value, key));
+  const dropKept = (id) => idb('readwrite', (s) => s.delete(IDBKeyRange.bound(id + ':', id + ':\uffff')));
+
+  /**
+   * The copy of a recording in progress, a second at a time, so a window closed mid-way loses nothing. An account's
+   * goes to the server (App\Services\RecordingBackups) and none of it stays in the browser, where the next person on
+   * a shared computer, or a script run in Code, could reach it; a guest's stays in this browser (IndexedDB), with its
+   * drive. leftovers() gives the recordings cut short before: [{ id, meta, load() -> Blob }].
+   */
+  const GUEST = !!(window.LOS_CONFIG && window.LOS_CONFIG.guest);
+  const backup = GUEST ? {
+    put(id, n, blob, meta) { keep(id + ':' + String(n).padStart(6, '0'), blob); keep(id + ':meta', meta); },
+    drop: dropKept,
+    async leftovers() {
+      const keys = (await idb('readonly', (st) => st.getAllKeys())) || [];
+      const ids = [...new Set(keys.map((k) => String(k).split(':')[0]))];
+      const out = [];
+      for (const id of ids) {
+        const meta = await idb('readonly', (st) => st.get(id + ':meta'));
+        out.push({ id, meta, load: async () => { const parts = await idb('readonly', (st) => st.getAll(IDBKeyRange.bound(id + ':0', id + ':9'))); return parts && parts.length ? new Blob(parts, { type: (meta && meta.type) || 'audio/webm' }) : null; } });
+      }
+      return out;
+    },
+  } : {
+    put(id, n, blob, meta) {
+      const fd = new FormData();
+      fd.append('id', id);
+      fd.append('part', String(n));
+      fd.append('file', blob, 'part');
+      fd.append('meta', JSON.stringify(meta));
+      return OS.api('media.backup', fd).catch(() => { /* the recording itself is still in memory */ });
+    },
+    drop: (id) => OS.api('media.backup-drop', { id }).catch(() => { /* cleared after a week */ }),
+    async leftovers() {
+      const list = await OS.api('media.backups').catch(() => []);
+      return (Array.isArray(list) ? list : []).map((r) => ({ id: r.id, meta: r.meta, load: async () => {
+        const res = await fetch(window.LOS_endpoint('media.backup-file') + '?id=' + encodeURIComponent(r.id), { credentials: 'same-origin', cache: 'no-store' });
+        return res.ok ? res.blob() : null;
+      } }));
+    },
+  };
 
   /** "Recording 4", or "Recording 2026-12-02 14.30" (a colon can't be in a file's name), as Settings say. */
   function nextName() {
@@ -602,8 +643,7 @@ LiteOS.ready((OS) => {
     mr.ondataavailable = (e) => {
       if (!e.data || !e.data.size) return;
       r.chunks.push(e.data);
-      keep(r.id + ':' + String(r.part++).padStart(6, '0'), e.data);
-      keep(r.id + ':meta', { name: r.name, type: r.type, ms: elapsed(r), started: Date.now(), markers: r.markers.map((m) => ({ t: m.t, name: m.name })) });
+      backup.put(r.id, r.part++, e.data, { name: r.name, type: r.type, ms: elapsed(r), started: Date.now(), markers: r.markers.map((m) => ({ t: m.t, name: m.name })) });
     };
     mr.onstop = () => finishRecording(r);
     mr.start(1000);
@@ -783,13 +823,13 @@ LiteOS.ready((OS) => {
     main.innerHTML = '<div class="sr-note">Saving “' + esc(r.name) + '”' + (format() !== 'webm' ? ' as ' + formatName(format()) : '') + '…</div>';
     const saved = await saveRecording(r.name, r.chunks, r.type, ms, shrink(r.peaks), r.markers.map((m) => ({ t: m.t, name: m.name })));
     if (saved) {
-      await idb('readwrite', (s) => s.delete(IDBKeyRange.bound(r.id + ':', r.id + ':￿')));
+      await backup.drop(r.id);
       await loadList();
       select(saved.path);
       say('Saved ' + r.name + ', ' + clock(ms / 1000));
     } else {
       renderList();
-      renderReady('“' + r.name + '” couldn’t be saved to your drive. It is kept in this browser and saved the next time Sound Recorder opens.', true);
+      renderReady('“' + r.name + '” couldn’t be saved to your drive. It is kept ' + (GUEST ? 'in this browser' : 'on the server') + ' and saved the next time Sound Recorder opens.', true);
     }
   }
 
@@ -831,19 +871,18 @@ LiteOS.ready((OS) => {
 
   /** Recordings cut short before (the window closed while recording) are put together and saved now. */
   async function recover() {
-    const keys = (await idb('readonly', (s) => s.getAllKeys())) || [];
-    const ids = [...new Set(keys.map((k) => String(k).split(':')[0]))];
-    for (const id of ids) {
-      const meta = await idb('readonly', (s) => s.get(id + ':meta'));
-      const parts = await idb('readonly', (s) => s.getAll(IDBKeyRange.bound(id + ':0', id + ':9')));
-      if (meta && parts && parts.length) {
+    for (const left of await backup.leftovers()) {
+      const meta = left.meta || {};
+      const blob = await left.load().catch(() => null);
+      if (blob && blob.size) {
         await loadList();
-        const name = items.some((e) => stem(e.name).toLowerCase() === String(meta.name).toLowerCase()) ? nextName() : meta.name;
-        const saved = await saveRecording(name, parts, meta.type || 'audio/webm', meta.ms || parts.length * 1000, [], Array.isArray(meta.markers) ? meta.markers : []);
+        const want = String(meta.name || 'Recording');
+        const name = items.some((e) => stem(e.name).toLowerCase() === want.toLowerCase()) ? nextName() : want;
+        const saved = await saveRecording(name, [blob], meta.type || blob.type || 'audio/webm', meta.ms || 1000, [], Array.isArray(meta.markers) ? meta.markers : []);
         if (!saved) continue;
         OS.notify('“' + name + '” was being recorded when Sound Recorder closed. What was recorded is saved.', { title: 'Recording saved' });
       }
-      await idb('readwrite', (s) => s.delete(IDBKeyRange.bound(id + ':', id + ':￿')));
+      await backup.drop(left.id);
     }
   }
 
@@ -1096,8 +1135,9 @@ LiteOS.ready((OS) => {
     const s = $('#seek');
     if (s) { s.setAttribute('aria-valuemax', String(Math.round(total))); s.setAttribute('aria-valuenow', String(Math.round(at))); s.setAttribute('aria-valuetext', clock(at) + ' of ' + clock(total)); }
   }
-  /** A recording made here brought its waveform; another (a short one) is measured once and kept. */
   const measuring = new Set();
+
+  /** A recording made here brought its waveform; another (a short one) is measured once and kept. */
   async function peaksFor(entry) {
     const f = state.files[entry.path];
     if ((f && f.peaks && f.peaks.length) || measuring.has(entry.path)) return;
@@ -1329,8 +1369,10 @@ LiteOS.ready((OS) => {
   }
 
   /**
+   * Trimming
+   *
    * Trimming works on the file itself, without decoding or encoding it again (LOS_trimAudio, assets/js/media/trim.js):
-   * WebM (what Sound Recorder records) and WAV. Other kinds wait for the formats through the server (phase 3).
+   * WebM (what Sound Recorder records) and WAV. The kinds in SERVER_TRIM are trimmed on the server, when it can.
    */
   function enterTrim() {
     if (!player || rec) return;

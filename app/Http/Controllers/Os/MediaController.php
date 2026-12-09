@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Os;
 use App\Http\Controllers\Controller;
 use App\Services\MediaJobs;
 use App\Services\PictureJobs;
+use App\Services\RecordingBackups;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * MediaController
@@ -18,7 +20,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * The server's media tools (/os/media/*, App\Services\MediaJobs): whether they can be used, sound converted or a part
  * of it kept, and the result fetched once. Sound Recorder uses them for MP3, M4A and WAV, and to trim those. Photos
  * uses the picture ones (App\Services\PictureJobs) for pictures over 16 megapixels: opened on the server, read a part
- * at a time, and saved from the bands the browser draws.
+ * at a time, and saved from the bands the browser draws. Sound Recorder keeps its copy of a recording in progress here
+ * (App\Services\RecordingBackups), for accounts with a drive, so none of it stays in the browser.
  */
 class MediaController extends Controller
 {
@@ -128,6 +131,78 @@ class MediaController extends Controller
         return $this->jsonSuccess();
     }
 
+    /**
+     * id, part (from 0), file, meta (JSON, optional): a second of a recording in progress.
+     */
+    public function backup(Request $request, RecordingBackups $backups): JsonResponse
+    {
+        $this->ownDrive($request);
+        $file = $request->file('file');
+        abort_if(! $file || ! $file->isValid(), 400, 'No sound was sent.');
+        $meta = $request->filled('meta') ? json_decode((string) $request->input('meta'), true) : null;
+
+        return $this->picturing(function () use ($request, $backups, $file, $meta) {
+            $backups->put($request->user()->getAuthIdentifier(), (string) $request->input('id', ''), (int) $request->input('part', -1), $file, is_array($meta) ? $meta : null);
+
+            return ['ok' => true];
+        });
+    }
+
+    /**
+     * The recordings left behind by a window closed while recording.
+     */
+    public function backups(Request $request, RecordingBackups $backups): JsonResponse
+    {
+        $this->ownDrive($request);
+        $this->result = $backups->leftovers($request->user()->getAuthIdentifier());
+
+        return $this->jsonSuccess();
+    }
+
+    /**
+     * id: a recording left behind, its parts joined.
+     */
+    public function backupFile(Request $request, RecordingBackups $backups): StreamedResponse|JsonResponse
+    {
+        $this->ownDrive($request);
+        $user = $request->user()->getAuthIdentifier();
+        $id = (string) $request->query('id', '');
+        try {
+            $parts = $backups->parts($user, $id);
+            $type = $backups->type($user, $id);
+        } catch (RuntimeException $e) {
+            return $this->jsonError($e->getMessage(), 404);
+        }
+
+        return response()->stream(function () use ($parts) {
+            foreach ($parts as $p) {
+                readfile($p);
+            }
+        }, 200, ['Content-Type' => $type, 'Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * id: a recording's copy let go, once it's saved.
+     */
+    public function backupDrop(Request $request, RecordingBackups $backups): JsonResponse
+    {
+        $this->ownDrive($request);
+
+        return $this->picturing(function () use ($request, $backups) {
+            $backups->drop($request->user()->getAuthIdentifier(), (string) $request->input('id', ''));
+
+            return ['ok' => true];
+        });
+    }
+
+    /**
+     * A guest keeps its recording's copy in the browser with its drive: the server holds nothing a guest writes.
+     */
+    private function ownDrive(Request $request): void
+    {
+        abort_if($request->user()->isGuest(), 403, 'A guest’s recordings are kept in this browser.');
+    }
+
     public function result(Request $request, MediaJobs $jobs): BinaryFileResponse
     {
         $r = $jobs->result((string) $request->query('id', ''), $request->user()->getAuthIdentifier());
@@ -146,5 +221,9 @@ class MediaController extends Controller
         Route::post('/band', [self::class, 'band'])->name('media.band');
         Route::post('/join', [self::class, 'join'])->name('media.join');
         Route::post('/close', [self::class, 'close'])->name('media.close');
+        Route::post('/backup', [self::class, 'backup'])->name('media.backup');
+        Route::get('/backups', [self::class, 'backups'])->name('media.backups');
+        Route::get('/backup-file', [self::class, 'backupFile'])->name('media.backup-file');
+        Route::post('/backup-drop', [self::class, 'backupDrop'])->name('media.backup-drop');
     }
 }
