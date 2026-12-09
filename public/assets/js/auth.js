@@ -1,4 +1,6 @@
-/*
+/**
+ * Sign-in screens
+ *
  * The screens before the desktop (setup, sign-in, lock; resources/views/auth): the pages are server-rendered forms, and
  * this only adds what a page can't do by itself: icons, the wallpaper, the clock, the boot screen, the corner menus
  * (accessibility, language, power) and a busy state while a form is sent.
@@ -57,7 +59,17 @@
     boot.className = 'boot shimmer';
   }
 
-  // ------------------------------------------------------------ forms: one send at a time
+  /**
+   * The sign-in screen clears what accounts left in the browser (apps.js, LOS_forgetBrowserData), however the last
+   * session ended: signed out, timed out, or the browser closed. The guest's and the device's own are kept.
+   */
+  if ($('[data-forget-browser]') && window.LOS_forgetBrowserData) window.LOS_forgetBrowserData();
+
+  /**
+   * Forms: one send at a time
+   *
+   * A sent form's button turns into a spinner; a wrong password shakes.
+   */
   $$('form[data-busy]').forEach((form) => {
     form.addEventListener('submit', () => {
       const go = $('.g-go', form);

@@ -13,21 +13,56 @@
   const BASE = CFG.base;
   window.LOS_BASE = BASE;
 
-  /*
-  |--------------------------------------------------------------------------
-  | Each account's browser storage
-  |--------------------------------------------------------------------------
-  |
-  | localStorage belongs to the browser, not to an account, so on a shared device (a guest after a user, one user
-  | after another) every app would see what the last account kept there: recent files, query history, a personal
-  | dictionary, alarms. Here every page signed in as an account gets a localStorage that keeps that account's keys
-  | apart ("los@<username>:<key>"), with the same API (getItem, setItem, removeItem, key, length, clear, and
-  | storage[key]); clear() empties only that account's. Keys kept before accounts were kept apart belong to nobody:
-  | the first account that isn't the guest to sign in takes them over, and the guest never sees them. The sign-in
-  | screen's own (los_auth_*, auth.js) belong to the device and stay where they are. This keeps the
-  | apps' data apart; it can't stop someone with the browser's developer tools on the device itself.
-  |
-  */
+  /**
+   * Each account's browser storage
+   *
+   * localStorage belongs to the browser, not to an account, so on a shared device (a guest after a user, one user
+   * after another) every app would see what the last account kept there: recent files, query history, a personal
+   * dictionary, alarms. Here every page signed in as an account gets a localStorage that keeps that account's keys
+   * apart ("los@<username>:<key>"), with the same API (getItem, setItem, removeItem, key, length, clear, and
+   * storage[key]); clear() empties only that account's. Keys kept before accounts were kept apart belong to nobody:
+   * the first account that isn't the guest to sign in takes them over, and the guest never sees them. The sign-in
+   * screen's own (los_auth_*, auth.js) belong to the device and stay where they are. This keeps the apps' data apart;
+   * it can't stop someone with the browser's developer tools on the device itself.
+   */
+  const realStorage = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+
+  /**
+   * Nothing an account keeps in the browser outlives its session: on a shared computer the next person, or a script
+   * someone runs in Code (it runs on LiteOS's own address), could read it. LOS_forgetBrowserData(account) clears that
+   * account's localStorage keys (los@<account>:*), its Sound Recorder copy in IndexedDB (left from before those went
+   * to the server), its project copies in IndexedDB (liteos.projects.<account>, kept by PHP in Code and the Terminal),
+   * and sessionStorage; with no account (the sign-in screen, whatever way the last session ended) it clears every
+   * account's. The guest's are kept: its drive lives in this browser. So are the device's own: the sign-in screen's
+   * los_auth_* keys and the add-ons in Cache Storage, which hold nobody's data.
+   */
+  window.LOS_forgetBrowserData = async function (account) {
+    const who = account ? String(account) : null;
+    if (who === 'guest') { try { sessionStorage.clear(); } catch (e) { /* blocked */ } return; }
+    try {
+      if (realStorage) {
+        const drop = [];
+        for (let i = 0; i < realStorage.length; i++) {
+          const k = realStorage.key(i);
+          if (!k || k === 'los@adopted' || k.startsWith('los@guest:') || k.startsWith('los_auth_')) continue;
+
+          /** With no account, keys from before accounts were kept apart go too: they were somebody's. */
+          if (who ? k.startsWith('los@' + who + ':') : true) drop.push(k);
+        }
+        drop.forEach((k) => realStorage.removeItem(k));
+      }
+    } catch (e) { /* blocked */ }
+    try { const booted = sessionStorage.getItem('los_booted'); sessionStorage.clear(); if (booted) sessionStorage.setItem('los_booted', booted); } catch (e) { /* blocked */ }
+    try {
+      const gone = (name) => new Promise((res) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+      if (indexedDB.databases) {
+        const dbs = await indexedDB.databases();
+        const mine = (prefix) => (n) => n && n.startsWith(prefix) && n !== prefix + 'guest' && (!who || n === prefix + who);
+        await Promise.all(dbs.map((d) => d.name).filter((n) => mine('liteos.recorder.')(n) || mine('liteos.projects.')(n)).map(gone));
+      } else if (who) { await gone('liteos.recorder.' + who); await gone('liteos.projects.' + who); }
+    } catch (e) { /* no IndexedDB */ }
+  };
+
   /** When storage is blocked, there is nothing to keep apart. */
   (function scopeStorage() {
     if (!CFG.account) return;

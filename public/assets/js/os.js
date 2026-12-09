@@ -3590,8 +3590,10 @@
    */
   const canPrint = () => devHas('print');
   const jobsKey = () => 'los.print.' + (S.user ? S.user.username : '');
-  function myJobs() { try { const l = JSON.parse(localStorage.getItem(jobsKey()) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
-  function saveJobs(list) { try { localStorage.setItem(jobsKey(), JSON.stringify(list.slice(-50))); } catch (e) { /* storage blocked */ } }
+
+  /** For this session only (sessionStorage, cleared at sign-out): nothing of an account outlives it in the browser. */
+  function myJobs() { try { const l = JSON.parse(sessionStorage.getItem(jobsKey()) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+  function saveJobs(list) { try { sessionStorage.setItem(jobsKey(), JSON.stringify(list.slice(-50))); } catch (e) { /* storage blocked */ } }
   const forgetJob = (id) => saveJobs(myJobs().filter((x) => x.job !== id));
 
   /**
@@ -4206,6 +4208,7 @@
     forgetDesk();
     showBoot('Signing out…');
     await beforeLeaving();
+    if (window.LOS_forgetBrowserData) await window.LOS_forgetBrowserData(S.user ? S.user.username : null);
     let next = window.LOS_BASE + 'login';
     try { next = (await api('auth.logout', {})).next || next; } catch (e) { /* ignore */ }
     setTimeout(() => location.assign(next), 600);

@@ -1,6 +1,6 @@
 {{-- Signing in (Auth\SignInController@show): the username first, then that account's password. --}}
 <x-auth-layout :title="'Sign in to '.$instanceName">
-<div class="lock" data-wall>
+<div class="lock" data-wall data-forget-browser>
   <div class="greeter">
     <div class="g-clock"><div class="t" data-clock="t"></div><div class="d" data-clock="dl"></div></div>
 
