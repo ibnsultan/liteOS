@@ -25,6 +25,13 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 SetupController::routes();
 
 /**
+ * Code's live preview page: framed by the Code app in a sandbox with an opaque origin, so it gets no session, no
+ * sign-in check and no CSRF check (AppsController::codePreview). It holds nothing and shows only what Code posts it.
+ */
+Route::get('/apps/code/preview', [AppsController::class, 'codePreview'])->name('apps.code.preview')
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class, AuthenticateSession::class]);
+
+/**
  * A store app's files (App\Support\Packages), for its sandboxed frame: the frame's origin is opaque, so its requests
  * carry no cookies, and the account comes from the signed token in the path instead (AppsController::sandboxed).
  */

@@ -37,11 +37,10 @@ class AppServiceProvider extends ServiceProvider
      * Bootstrap any application services.
      *
      * - @versioned: a public/ file's URL stamped with its last change: <script src="@versioned('assets/js/os.js')">.
-     *   The shell's and the apps' files aren't built by Vite, so without it browsers keep the old copy after an edit
-     *   (the MVP did the same with ?v=filemtime in index.php).
+     *   The shell's and the apps' files aren't built by Vite, so without it browsers keep the old copy after an edit.
      * - <x-layout-window>: an app window's page: <x-layout-window app="notes" title="Notes" :styles="['notes.css']">.
      * - admin: administrators manage accounts and the system settings (routes/os.php: can:admin).
-     * - The capability gates: what each account may do (App\Support\Capabilities, docs/account-types.md): the drive,
+     * - The capability gates: what each account may do (App\Support\Capabilities): the drive,
      *   the web relay, its own name and password, and each app. A refusal carries one plain sentence, which the API
      *   hands back.
      * - Gate::after: a refused request goes to the security log (only the routes ask these gates).
@@ -80,6 +79,9 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('guest-sign-in', fn (Request $request) => Limit::perMinute(10)->by('guest-sign-in:'.$request->ip()));
+
+        RateLimiter::for('net-package', fn (Request $request) => Limit::perMinute(max(1, (int) config('liteos.packages.per_minute')))
+            ->by('net-package:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
         foreach (['net-sign' => 'sign_per_minute', 'net-stream' => 'stream_per_minute', 'net-fetch' => 'fetch_per_minute'] as $name => $key) {
             RateLimiter::for($name, fn (Request $request) => Limit::perMinute(max(1, (int) config('liteos.net.'.$key)))

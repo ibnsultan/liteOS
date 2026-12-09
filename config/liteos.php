@@ -83,6 +83,34 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Package relay
+    |--------------------------------------------------------------------------
+    |
+    | Composer in Code and the Terminal runs in the browser's sandbox, with no network of its own: its downloads come
+    | through the server (App\Services\PackageRelay, /os/net/package), which only reaches these hosts over https, the
+    | redirects they give included. LITEOS_PACKAGE_HOSTS (comma-separated) replaces the list, for a private mirror
+    | (Satis, Private Packagist). Also: requests a minute for one account, and the largest download in megabytes.
+    |
+    */
+
+    'packages' => [
+        'hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('LITEOS_PACKAGE_HOSTS',
+            'repo.packagist.org,packagist.org,getcomposer.org,codeload.github.com,api.github.com,github.com,objects.githubusercontent.com,gitlab.com,bitbucket.org,bbuseruploads.s3.amazonaws.com'))))),
+        'per_minute' => (int) env('LITEOS_PACKAGE_PER_MINUTE', 1200),
+        'max_mb' => (int) env('LITEOS_PACKAGE_MAX_MB', 64),
+        /*
+         * The shared cache, for every account: package lists for a few minutes (Composer asks for each again within one
+         * run, and installs on a network often want the same ones), archives of an exact commit (they never change) for
+         * some days, in all at most cache_mb. LITEOS_PACKAGE_CACHE_MB=0 turns it off.
+         */
+        'cache_path' => env('LITEOS_PACKAGE_CACHE_PATH', storage_path('app/package-cache')),
+        'list_seconds' => (int) env('LITEOS_PACKAGE_LIST_SECONDS', 300),
+        'archive_days' => (int) env('LITEOS_PACKAGE_ARCHIVE_DAYS', 7),
+        'cache_mb' => (int) env('LITEOS_PACKAGE_CACHE_MB', 2048),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Media Jobs
     |--------------------------------------------------------------------------
     |

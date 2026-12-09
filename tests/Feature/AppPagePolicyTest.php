@@ -11,7 +11,8 @@ use Tests\TestCase;
 
 /**
  * App pages carry a script policy (App\Http\Controllers\AppsController): scripts only from LiteOS itself and the
- * LOS_CONFIG script with this request's nonce, so a script injected into an app's page doesn't run.
+ * LOS_CONFIG script with this request's nonce, so a script injected into an app's page doesn't run. Code's live preview
+ * runs from a page of its own with its own policy (AppsController::codePreview).
  */
 class AppPagePolicyTest extends TestCase
 {
@@ -56,5 +57,22 @@ class AppPagePolicyTest extends TestCase
         $second = $this->nonceOf((string) $this->get('/apps/sheets')->headers->get('Content-Security-Policy'));
 
         $this->assertNotSame($first, $second);
+    }
+
+    /**
+     * The preview page runs the page someone is writing: its own inline scripts and https, nothing from LiteOS, framed
+     * only by LiteOS. It needs no session, so it works signed out and starts none.
+     */
+    public function test_the_code_preview_page_carries_the_preview_policy_without_a_session(): void
+    {
+        auth()->logout();
+        $page = $this->get('/apps/code/preview?t=abc')->assertOk()
+            ->assertHeader('Content-Security-Policy', AppsController::CODE_PREVIEW_POLICY)
+            ->assertCookieMissing(config('session.cookie'));
+        $policy = (string) $page->headers->get('Content-Security-Policy');
+
+        $this->assertStringContainsString("script-src 'unsafe-inline'", $policy);
+        $this->assertStringContainsString("frame-ancestors 'self'", $policy);
+        $page->assertSee("__losPreview: 'ready'", false);
     }
 }

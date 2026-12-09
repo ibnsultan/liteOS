@@ -35,6 +35,16 @@ class AppsController extends Controller
     ];
 
     /**
+     * The policy of Code's live preview page (codePreview). The page someone is writing runs there with its own inline
+     * scripts and anything from the web over https (and data:/blob:), never plain http. It has no route to LiteOS: the
+     * frame is sandboxed without allow-same-origin, so its origin is opaque, and project files are inlined, not linked.
+     */
+    const CODE_PREVIEW_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; "
+        ."style-src 'unsafe-inline' https: data: blob:; img-src https: data: blob:; font-src https: data:; "
+        ."media-src https: data: blob:; connect-src https:; frame-src https:; worker-src blob:; form-action 'none'; "
+        ."base-uri 'none'; object-src 'none'; frame-ancestors 'self'";
+
+    /**
      * The policy of a package's pages (file()): scripts from LiteOS's origin only, which is the package's own files
      * and /sdk/v1/. No inline scripts at all.
      */
@@ -106,6 +116,17 @@ class AppsController extends Controller
         $nonce = Vite::useCspNonce();
 
         return response()->view('apps.'.$app)->header('Content-Security-Policy', self::scriptPolicy($nonce));
+    }
+
+    /**
+     * Code's live preview page (/apps/code/preview), loaded into the app's sandboxed preview frame. It is an empty page
+     * with its own policy (CODE_PREVIEW_POLICY): Code posts it the document to show, which it writes over itself, so the
+     * document runs under this policy instead of inheriting the app window's, as a srcdoc frame would. The page holds
+     * nothing of anyone's, so it needs no session: a reload started inside the opaque frame comes without cookies.
+     */
+    public function codePreview(): Response
+    {
+        return response()->view('apps.code-preview')->header('Content-Security-Policy', self::CODE_PREVIEW_POLICY);
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Http\Controllers\Os\AccountController;
 use App\Http\Controllers\Os\ComponentsController;
 use App\Http\Controllers\Os\DriveController;
 use App\Http\Controllers\Os\MediaController;
+use App\Http\Controllers\Os\PackageController;
 use App\Http\Controllers\Os\SettingsController;
 use App\Http\Controllers\Os\StoreController;
 use App\Http\Controllers\Os\StreamController;
@@ -36,6 +37,7 @@ Route::middleware('can:media')->prefix('media')->group(fn () => MediaController:
 Route::middleware('can:web')->prefix('net')->group(function () {
     WebController::routes();
     StreamController::routes();
+    PackageController::routes();
 });
 
 /** The components the account's apps may use, for any account; the rest of /components is for administrators. */
