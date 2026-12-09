@@ -49,7 +49,10 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->web(append: TopLevelOnly::class);
 
-        // nosniff, same-origin framing, origin-only referrers and a policy that breaks nothing (SecurityHeaders)
+        /** a file's text is saved as it is: trimming would drop a final newline or the first line's indent */
+        $middleware->trimStrings(except: ['content']);
+
+        /** nosniff, same-origin framing, origin-only referrers and a policy that breaks nothing (SecurityHeaders) */
         $middleware->append(SecurityHeaders::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

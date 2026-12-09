@@ -259,4 +259,15 @@ class DriveTest extends TestCase
         $this->makeFile('/autorun.ico', 'x');
         $this->getJson('/os/fs/drives')->assertJsonPath('result.0.icon', '/autorun.ico');
     }
+
+    public function test_a_files_text_is_saved_exactly_with_its_spaces_and_final_newline(): void
+    {
+        $text = '    indented first line
+last line
+
+';
+        $this->postJson('/os/fs/write', ['path' => '/Documents/main.py', 'content' => $text])->assertOk();
+
+        $this->getJson('/os/fs/read?path=/Documents/main.py')->assertJsonPath('result.content', $text);
+    }
 }
