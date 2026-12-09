@@ -30,9 +30,7 @@ class AppsController extends Controller
      *
      * @var array<string, string>
      */
-    const WITHOUT_SCRIPT_POLICY = [
-        'code' => 'its live preview writes the page into a srcdoc frame, which would inherit the policy',
-    ];
+    const WITHOUT_SCRIPT_POLICY = [];
 
     /**
      * The policy of Code's live preview page (codePreview). The page someone is writing runs there with its own inline

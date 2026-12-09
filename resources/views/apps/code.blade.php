@@ -1,7 +1,7 @@
 {{-- Code: the app window's page (AppsController). The app is built from its own source project and
      installed into public/assets/apps/code/: CodeMirror, the Markdown renderer, the terminal, the app.
      Its window draws its own title row (chrome "custom"); the shell's window buttons sit over the right end of it. --}}
-<x-layout-window app="code" title="Code" :styles="['code.css']" :shared="['shell/commands.js', 'shell/shell.js']" :scripts="['codemirror.js', 'markdown.js', 'terminal.js', 'app.js']">
+<x-layout-window app="code" title="Code" :styles="['code.css']" :shared="['shell/commands.js', 'shell/shell.js', 'python/python.js', 'python/command.js', 'localhost/localhost.js', 'php/php.js', 'php/command.js']" :scripts="['codemirror.js', 'markdown.js', 'terminal.js', 'app.js']">
 <script src="@versioned('assets/apps/archives/zip.js')"></script>
 <div class="app code-app">
   <header class="titlebar" id="titlebar">
@@ -28,6 +28,7 @@
     <nav class="activitybar" aria-label="Views">
       <button class="ab-btn" data-view="explorer" data-icon="files" data-size="22" title="Explorer (Ctrl+Shift+E)"></button>
       <button class="ab-btn" data-view="search" data-icon="search" data-size="22" title="Search (Ctrl+Shift+F)"></button>
+      <button class="ab-btn" data-view="extensions" data-icon="extensions" data-size="22" title="Extensions (Ctrl+Shift+X)"></button>
       <span class="spacer"></span>
       <button class="ab-btn" data-view="settings" data-icon="settings" data-size="22" title="Settings (Ctrl+,)"></button>
     </nav>
@@ -69,6 +70,16 @@
         <div class="search-results" id="sResults"></div>
       </div>
 
+      <div class="sb-view" id="viewExtensions" hidden>
+        <div class="sb-head"><span>Extensions</span></div>
+        <div class="search-form">
+          <div class="search-box">
+            <input class="input ext-find" id="extQuery" type="text" placeholder="Search runtimes" spellcheck="false" autocomplete="off" aria-label="Search runtimes">
+          </div>
+        </div>
+        <div class="ext-list" id="extList"></div>
+      </div>
+
       <div class="sb-view" id="viewSettings" hidden>
         <div class="sb-head"><span>Settings</span></div>
         <div class="settings">
@@ -85,6 +96,14 @@
           </label>
           <label class="check"><input type="checkbox" id="setDetect"> Detect indentation from the file</label>
           <label class="check"><input type="checkbox" id="setAutoPreview"> Open the preview for HTML and Markdown</label>
+          <label class="field"><span>Time limit for scripts</span>
+            <select class="select" id="setRunLimit">
+              <option value="30">30 seconds</option>
+              <option value="60">1 minute</option>
+              <option value="300">5 minutes</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
         </div>
       </div>
     </aside>
@@ -115,8 +134,10 @@
           </div>
           <span class="spacer"></span>
           <span class="panel-acts" data-for="terminal">
-            <button class="btn btn-sm btn-ghost term-pick" data-act="termMenu" id="termPick" title="Switch terminal"><span id="termName">Terminal</span><span data-icon="chevronDown" data-size="12"></span></button>
-            <button class="icon-btn sm" data-act="termNew" data-icon="plus" title="New terminal"></button>
+            <span class="split-btn">
+              <button class="icon-btn sm" data-act="termNew" data-icon="plus" title="New terminal (Ctrl+Shift+`)"></button>
+              <button class="icon-btn sm narrow" data-act="termMenu" data-icon="chevronDown" title="Launch profile…"></button>
+            </span>
             <button class="icon-btn sm" data-act="termKill" data-icon="trash" title="Close this terminal"></button>
           </span>
           <span class="panel-acts" data-for="console">
@@ -130,7 +151,10 @@
           <button class="icon-btn sm" data-act="panelMax" data-icon="maximize" id="panelMax" title="Maximise panel"></button>
           <button class="icon-btn sm" data-act="closePanel" data-icon="x" title="Close panel"></button>
         </div>
-        <div class="panel-view" data-view="terminal" id="termHost"></div>
+        <div class="panel-view" data-view="terminal" id="termHost">
+          <div class="term-stack" id="termStack"></div>
+          <div class="term-list" id="termList" role="tablist" aria-label="Terminals" hidden></div>
+        </div>
         <div class="panel-view" data-view="console" hidden>
           <div class="con-log" id="conLog" role="log"></div>
           <div class="prompt-row">
@@ -147,10 +171,12 @@
     <section class="preview" id="preview" hidden>
       <div class="pv-head">
         <span class="pv-title" id="pvTitle">Preview</span>
+        <button class="icon-btn sm" data-act="openWebApp" data-icon="external" id="pvOpen" title="Open in Browser" hidden></button>
         <button class="icon-btn sm" data-act="run" data-icon="reload" title="Refresh the preview (Ctrl+Enter)"></button>
         <button class="icon-btn sm" data-act="togglePreview" data-icon="x" title="Close preview"></button>
       </div>
-      <iframe id="pvFrame" sandbox="allow-scripts" title="Live preview"></iframe>
+      <iframe id="pvFrame" sandbox="allow-scripts" title="Live preview" data-src="{{ route('apps.code.preview') }}"></iframe>
+      <div class="pv-local" id="pvLocal" hidden></div>
       <div class="empty pv-empty" id="pvEmpty">
         <div class="hint">Open an HTML or Markdown file to see a preview here.</div>
       </div>

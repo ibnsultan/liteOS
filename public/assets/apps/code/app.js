@@ -1,7 +1,9 @@
-/*
- * LiteOS Code — a code editor (CodeMirror 6) laid out like a desktop IDE: a title row with search and layout toggles,
- * an activity bar, a side bar (Explorer, Search, Settings), editor tabs, a bottom panel (Terminal, Console, Problems,
- * Output), a live preview on the right and a status bar. Colours all come from the LiteOS theme.
+/**
+ * Code
+ *
+ * A code editor (CodeMirror 6) laid out like a desktop IDE: a title row with search and layout toggles, an activity
+ * bar, a side bar (Explorer, Search, Settings), editor tabs, a bottom panel (Terminal, Console, Problems, Output), a
+ * live preview on the right and a status bar. Colours all come from the LiteOS theme.
  */
 LiteOS.ready((OS) => {
   'use strict';
@@ -49,6 +51,7 @@ LiteOS.ready((OS) => {
     panelBottom: 'M3.5 5h17v14h-17z M3.5 14.5h17',
     maximize: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
     restorePanel: 'M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5',
+    extensions: 'M4 4h7v7H4z M4 13h7v7H4z M13 13h7v7h-7z M16.5 3l4.5 4.5-4.5 4.5-4.5-4.5z',
   };
   function icon(name, size) {
     if (EXTRA_ICONS[name]) {
@@ -72,7 +75,7 @@ LiteOS.ready((OS) => {
    */
   const PREF_KEY = 'liteos.code.prefs.' + ((OS.user && OS.user.username) || 'guest');
   const prefs = Object.assign({
-    fontSize: 13, wrap: false, indent: 's2', detect: true, autoPreview: true,
+    fontSize: 13, wrap: false, indent: 's2', detect: true, autoPreview: true, runLimit: 60,
     sidebar: true, sidebarW: 280, panelH: 220, previewW: 420, view: 'explorer', openSec: { secOpen: false, secFolder: true, secOutline: false },
   }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
   function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* private window */ } }
@@ -289,9 +292,11 @@ LiteOS.ready((OS) => {
   }
   function activate(t, opts) {
     if (t && t !== activeTab && !(opts && opts.noNav)) pushNav();
+    if (t || !(opts && opts.keepPage)) activePage = null;
     activeTab = t;
     tabs.forEach((x) => { x.root.hidden = x !== t; });
-    $('#welcome').hidden = !!t;
+    pages.forEach((x) => { x.root.hidden = x !== activePage; });
+    $('#welcome').hidden = !!t || !!activePage;
     if (t) {
       t.view.focus();
       if (isPreviewable(t.lang)) { previewTab = t; if (prefs.autoPreview && previewAuto && !previewOpen) showPreview(true); }
@@ -311,7 +316,7 @@ LiteOS.ready((OS) => {
       return '<div class="tab' + (t === activeTab ? ' active' : '') + '" role="tab" aria-selected="' + (t === activeTab) + '" data-id="' + t.id + '" title="' + U.escape(t.path || t.name) + '">' +
         badge({ type: 'file', name: t.name }) + '<span>' + U.escape(t.name) + '</span>' +
         '<button class="tab-x' + (d ? ' dirty' : '') + '" data-close="' + t.id + '" title="Close (Alt+W)" aria-label="Close ' + U.escape(t.name) + '">' + icon('x', 12) + '</button></div>';
-    }).join('');
+    }).join('') + pageTabsHtml();
     const a = tabsEl.querySelector('.tab.active');
     if (a) {
       if (a.offsetLeft < tabsEl.scrollLeft) tabsEl.scrollLeft = a.offsetLeft;
@@ -386,7 +391,7 @@ LiteOS.ready((OS) => {
     const existing = tabs.find((t) => t.path === path);
     if (existing) { activate(existing); return existing; }
     try {
-      const info = await OS.fs.stat(path);
+      const info = opts && opts.entry && opts.entry.type === 'file' ? opts.entry : await OS.fs.stat(path);
       if (info.type === 'dir') { await setRoot(path); return null; }
       if ((info.size || 0) > MAX_OPEN) {
         OS.notify(U.basename(path) + ' is ' + U.formatSize(info.size) + '. Code opens files up to ' + U.formatSize(MAX_OPEN) + '.', { type: 'error', title: 'File too large' });
@@ -472,6 +477,7 @@ LiteOS.ready((OS) => {
       t.saving = false;
       t.lastDirty = isDirty(t);
       output('Saved ' + (t.path || t.name));
+      webSaved();
       renderTabs();
       updateStatus();
       updateChrome();
@@ -552,7 +558,11 @@ LiteOS.ready((OS) => {
   /** Dir path -> entries. */
   const kids = new Map();
   const openDirs = new Set();
-  let selected = null; // the explorer row the keyboard acts on
+  let selected = null;
+
+  /** The file a click is opening, shown as the active row until its tab is up. */
+  let opening = null;
+
   /** Inline editing in the tree: { kind: 'file' | 'folder' | 'rename', dir, path, value, error } */
   let editing = null;
   let fileIndex = null;
@@ -600,8 +610,7 @@ LiteOS.ready((OS) => {
   }
   function renderTree() {
     if (!root) {
-      treeEl.innerHTML = '<div class="sec-msg">You haven’t opened a folder yet.<div class="sec-actions"><button class="btn btn-sm" data-act="openFolder">Open folder</button></div>' +
-        '<div class="sec-note">Open a folder to browse a whole project, use the terminal in it, and preview pages that link their own styles and scripts.</div></div>';
+      treeEl.innerHTML = '<div class="sec-msg">You haven’t opened a folder yet.<div class="sec-actions"><button class="btn btn-sm" data-act="openFolder">Open folder</button></div></div>';
       return;
     }
     const keepFocus = editing && document.activeElement && document.activeElement.id === 'trInput';
@@ -617,7 +626,7 @@ LiteOS.ready((OS) => {
       list.forEach((e) => {
         const isDir = e.type === 'dir';
         if (editing && editing.kind === 'rename' && editing.path === e.path) { rows.push(editRow(depth, isDir ? 'folder' : 'file')); if (isDir) walk(e.path, depth + 1); return; }
-        rows.push('<div class="tr' + (isDir && openDirs.has(e.path) ? ' open' : '') + (e.path === activePath ? ' active' : '') + (e.path === selected ? ' selected' : '') +
+        rows.push('<div class="tr' + (isDir && openDirs.has(e.path) ? ' open' : '') + (e.path === (opening || activePath) ? ' active' : '') + (e.path === selected ? ' selected' : '') +
           '" data-path="' + U.escape(e.path) + '" data-type="' + (isDir ? 'dir' : 'file') + '" style="padding-left:' + (6 + depth * 14) + 'px" role="treeitem" title="' + U.escape(e.name) + '">' +
           '<span class="caret">' + (isDir ? icon('caret', 12) : '') + '</span>' + badge(e) + '<span class="name">' + U.escape(e.name) + '</span></div>');
         if (isDir) walk(e.path, depth + 1);
@@ -826,7 +835,13 @@ LiteOS.ready((OS) => {
     if (!r) return;
     const p = r.dataset.path;
     selected = p;
-    if (r.dataset.type === 'dir') toggleDir(p); else { renderTree(); openPath(p); }
+    if (r.dataset.type === 'dir') { toggleDir(p); return; }
+
+    /** The row lights up at once; the tree already knows it is a file, so opening skips asking the drive again. */
+    opening = p;
+    renderTree();
+    const entry = (kids.get(U.dirname(p)) || []).find((x) => x.path === p);
+    openPath(p, entry ? { entry } : undefined).finally(() => { if (opening === p) { opening = null; renderTree(); } });
   });
   treeEl.addEventListener('contextmenu', (e) => {
     if (!root) return;
@@ -839,24 +854,28 @@ LiteOS.ready((OS) => {
 
     /** Plain text items, as in VS Code's explorer: no icons, one colour, deleting asks first. */
     const items = [
-      { label: 'New file…', icon: 'plus', action: () => startCreate('file', dir) },
-      { label: 'New folder…', icon: 'folder', action: () => startCreate('folder', dir) },
+      { label: 'New File…', action: () => startCreate('file', dir) },
+      { label: 'New Folder…', action: () => startCreate('folder', dir) },
       'sep',
     ];
     if (!isDir) {
-      items.push({ label: 'Open', icon: 'code', action: () => openPath(p) });
-      items.push({ label: 'Open in new window', icon: 'external', action: () => OS.open('code', { path: p }) });
-      items.push('sep');
+      items.push({ label: 'Open', action: () => openPath(p) });
+      items.push({ label: 'Open in New Window', action: () => OS.open('code', { path: p }) });
     }
+    items.push({ label: 'Open in Integrated Terminal', action: () => { showPanel('terminal', true); activeTerm && activeTerm.cd(dir); } });
+    items.push('sep');
+    items.push({ label: 'Copy Path', action: () => copyText(p) });
+    if (p !== root) items.push({ label: 'Copy Relative Path', action: () => copyText(p.slice(root.length).replace(/^\//, '')) });
     if (p !== root) {
-      items.push({ label: 'Rename', icon: 'rename', key: 'F2', action: () => startRename(p) });
-      items.push({ label: 'Move to Trash', icon: 'trash', key: 'Delete', danger: true, action: () => deleteEntry(p, isDir) });
       items.push('sep');
+      items.push({ label: 'Rename…', key: 'F2', action: () => startRename(p) });
+      items.push({ label: 'Delete', key: 'Delete', action: () => deleteEntry(p, isDir) });
     }
-    items.push({ label: 'Open terminal here', icon: 'terminal', action: () => { showPanel('terminal', true); activeTerm && activeTerm.cd(dir); } });
-    items.push({ label: 'Refresh', icon: 'reload', action: () => reloadDir(dir) });
     OS.menu(items, e);
   });
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); } catch (e) { OS.notify('The browser didn’t allow writing to the clipboard.', { title: 'Couldn’t copy' }); }
+  }
 
   /** Folder that new files go into: the selected folder, or the selected (or open) file's folder, else the root. */
   function targetDir() {
@@ -1041,11 +1060,13 @@ LiteOS.ready((OS) => {
     $('#setIndent').value = prefs.indent;
     $('#setDetect').checked = prefs.detect;
     $('#setAutoPreview').checked = prefs.autoPreview;
+    $('#setRunLimit').value = String(prefs.runLimit);
     font.addEventListener('change', () => { prefs.fontSize = +font.value; document.documentElement.style.setProperty('--ed-font-size', prefs.fontSize + 'px'); tabs.forEach((t) => t.view.requestMeasure()); savePrefs(); });
     $('#setWrap').addEventListener('change', (e) => { if (e.target.checked !== prefs.wrap) toggleWrap(); });
     $('#setIndent').addEventListener('change', (e) => { prefs.indent = e.target.value; savePrefs(); });
     $('#setDetect').addEventListener('change', (e) => { prefs.detect = e.target.checked; savePrefs(); });
     $('#setAutoPreview').addEventListener('change', (e) => { prefs.autoPreview = e.target.checked; savePrefs(); });
+    $('#setRunLimit').addEventListener('change', (e) => { prefs.runLimit = +e.target.value; savePrefs(); });
   })();
 
   /**
@@ -1060,7 +1081,9 @@ LiteOS.ready((OS) => {
     $('#viewExplorer').hidden = v !== 'explorer';
     $('#viewSearch').hidden = v !== 'search';
     $('#viewSettings').hidden = v !== 'settings';
+    $('#viewExtensions').hidden = v !== 'extensions';
     if (v === 'explorer') renderOutline();
+    if (v === 'extensions') renderExtensions();
   }
   function toggleSidebar(force) {
     prefs.sidebar = typeof force === 'boolean' ? force : !prefs.sidebar;
@@ -1100,11 +1123,14 @@ LiteOS.ready((OS) => {
   let token = '';
   const imgCache = new Map();
 
-  // The preview may load from the web over https (and data:/blob:), never plain http, and has no route to LiteOS:
-  // the sandbox gives it an opaque origin, and project files are inlined instead of linked.
-  const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data: blob:; " +
-    'img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; connect-src https:; frame-src https:; worker-src blob:; ' +
-    "form-action 'none'; base-uri 'none'";
+  /**
+   * An HTML page is shown through LiteOS's preview page (/apps/code/preview), which carries the preview's own policy:
+   * the web over https (and data:/blob:), never plain http, and no route to LiteOS, since the sandbox gives it an opaque
+   * origin and project files are inlined instead of linked. A srcdoc frame would inherit this window's policy instead,
+   * which blocks the page's own scripts. Markdown has no scripts, so it still goes in through srcdoc.
+   */
+  const PREVIEW_URL = frame.dataset.src;
+  const pvDocs = new WeakMap();
   const MD_CSP = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'";
   const cspMeta = (csp) => '<meta http-equiv="Content-Security-Policy" content="' + csp + '">';
 
@@ -1132,12 +1158,32 @@ LiteOS.ready((OS) => {
       '})();<\/script>';
   }
 
+  /**
+   * Shows a document in a sandboxed frame through the preview page: the frame loads the page with the document's
+   * token, the page says it is ready and is posted the document back. A page that reloads itself asks again.
+   */
+  function loadPreview(fr, tok, doc) {
+    pvDocs.set(fr, { tok, doc });
+    fr.dataset.ready = '';
+    fr.removeAttribute('srcdoc');
+    fr.src = PREVIEW_URL + '?t=' + encodeURIComponent(tok);
+  }
+
+  /** Empties the preview frame (srcdoc wins over src). */
+  function clearFrame() {
+    pvDocs.delete(frame);
+    frame.srcdoc = '';
+    frame.dataset.token = '';
+    frame.dataset.lang = '';
+    frame.dataset.ready = '';
+  }
+
   function showPreview(on) {
     previewOpen = on;
     $('#preview').hidden = !on;
     $('#pvSash').hidden = !on;
     $('#tgPreview').classList.toggle('active', on);
-    if (on) renderPreview(); else { frame.srcdoc = ''; frame.dataset.token = ''; frame.dataset.lang = ''; pvSeq++; }
+    if (on) renderPreview(); else { clearFrame(); dropWebView(); pvSeq++; }
     updateEvalTarget();
     scheduleMenus();
   }
@@ -1226,7 +1272,7 @@ LiteOS.ready((OS) => {
         return url ? pre + '"' + url + '"' : m;
       });
     }
-    return injectHead(html, cspMeta(PREVIEW_CSP) + shim(token));
+    return injectHead(html, shim(token));
   }
   function buildMd(t) {
     const cs = getComputedStyle(document.documentElement);
@@ -1243,10 +1289,13 @@ LiteOS.ready((OS) => {
   /** Draws the preview. Markdown is framed with no scripts; links open in a new tab. */
   async function renderPreview() {
     if (!previewOpen) return;
+    if (pvMode === 'web' && webRunning()) { renderWebApp(); updateEvalTarget(); return; }
+    if (pvMode === 'web') { pvMode = 'file'; web = null; scheduleMenus(); }
+    if (webView || frame.hidden) dropWebView();
     const t = previewTab && tabs.includes(previewTab) ? previewTab : null;
     $('#pvEmpty').hidden = !!t;
     $('#pvTitle').textContent = t ? 'Preview — ' + t.name : 'Preview';
-    if (!t) { frame.srcdoc = ''; frame.dataset.token = ''; frame.dataset.lang = ''; updateEvalTarget(); return; }
+    if (!t) { clearFrame(); updateEvalTarget(); return; }
     const seq = ++pvSeq;
     let doc;
     let tok = '';
@@ -1267,7 +1316,7 @@ LiteOS.ready((OS) => {
     frame.dataset.token = tok;
     frame.dataset.lang = t.lang;
     if (t.lang !== 'md') { output('Preview reloaded: ' + t.name); previewErrors.length = 0; scheduleProblems(0); }
-    frame.srcdoc = doc;
+    if (t.lang === 'md') { pvDocs.delete(frame); frame.srcdoc = doc; } else loadPreview(frame, tok, doc);
     updateEvalTarget();
   }
 
@@ -1305,50 +1354,443 @@ LiteOS.ready((OS) => {
     b.innerHTML = icon(on ? 'restorePanel' : 'maximize', 16);
   }
 
-  // ------------------------------------------------------------------ terminals
-  const termHost = $('#termHost');
+  /**
+   * Extensions
+   *
+   * The Extensions view: the runtimes Code can use (its manifest's "uses", loaded through OS.components), with what
+   * an administrator approved and what this device has. Downloading and updating ask first (the desktop's dialog);
+   * removing frees the space for every account on this device. Which build of a runtime everyone gets is chosen by an
+   * administrator in the Store.
+   */
+  const RUNTIMES = {
+    'runtime.python': { label: 'Python', use: 'Run .py files with Run › Run Python file (F5), or python in the terminal.' },
+    'runtime.php': { label: 'PHP', use: 'Run .php files with Run › Run PHP file (F5), or php in the terminal.' },
+  };
+  let extTimer = 0;
+  const extSize = (n) => (n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round((n || 0) / 1024)) + ' KB');
+  function extRow(n, x) {
+    const r = RUNTIMES[n];
+    const name = U.escape(x ? x.name : r.label);
+    const ic = x && x.icon ? '<img src="' + U.escape(x.icon) + '" alt="">' : icon('code', 30);
+    let meta = '';
+    let act = '';
+    let desc = U.escape((x && x.summary) || r.use);
+    if (!x) {
+      desc = 'Not approved on this LiteOS yet. An administrator can approve it in the Store.';
+    } else if (x.downloading) {
+      meta = (x.downloading.total ? Math.floor((x.downloading.loaded / x.downloading.total) * 100) : 0) + '%';
+      act = '<span class="ext-meta">Downloading…</span>';
+    } else if (!x.onDevice) {
+      meta = extSize(x.size);
+      act = '<button class="btn btn-primary" data-ext-get="' + n + '">Download</button>';
+    } else {
+      meta = 'v' + U.escape(x.onDevice) + ' · ' + extSize(x.size);
+      act = (x.update ? '<button class="btn btn-primary" data-ext-get="' + n + '" title="Version ' + U.escape(x.version) + ' is available">Update</button>' : '') +
+        '<button class="icon-btn" data-ext-manage="' + n + '" title="Manage" aria-label="Manage ' + name + '">' + icon('settings', 15) + '</button>';
+    }
+    return '<div class="ext-row' + (x ? '' : ' off') + '" data-ext="' + n + '"><span class="ext-ic">' + ic + '</span><span class="ext-body">' +
+      '<span class="ext-top"><span class="ext-name">' + name + '</span>' + (meta ? '<span class="ext-meta">' + meta + '</span>' : '') + '</span>' +
+      '<span class="ext-desc" title="' + desc + '">' + desc + '</span>' +
+      '<span class="ext-foot"><span class="ext-author">' + U.escape((x && x.author) || r.label + ' runtime') + '</span>' + act + '</span></span></div>';
+  }
+  async function renderExtensions() {
+    const box = $('#extList');
+    if (!box || $('#viewExtensions').hidden) return;
+    const q = ($('#extQuery').value || '').trim().toLowerCase();
+    const names = ((window.LOS_app('code') || {}).uses || []).filter((n) => RUNTIMES[n]);
+    const infos = await Promise.all(names.map((n) => OS.components.info(n).catch(() => null)));
+    const items = names.map((n, i) => ({ n, x: infos[i] }))
+      .filter(({ n, x }) => !q || [RUNTIMES[n].label, x && x.name, x && x.summary, x && x.author].some((t) => t && t.toLowerCase().includes(q)));
+    const here = items.filter(({ x }) => x && (x.onDevice || x.downloading));
+    const rest = items.filter((i) => !here.includes(i));
+    box.innerHTML = (!items.length ? '<div class="ext-empty">No runtimes match.</div>' : '') +
+      (here.length ? '<div class="ext-sec">On this device</div>' + here.map(({ n, x }) => extRow(n, x)).join('') : '') +
+      (rest.length ? '<div class="ext-sec">Available</div>' + rest.map(({ n, x }) => extRow(n, x)).join('') : '');
+
+    /** An icon that can't load (offline before it was ever shown) leaves the code glyph instead. */
+    box.querySelectorAll('.ext-ic img').forEach((img) => img.addEventListener('error', () => { img.parentNode.innerHTML = icon('code', 30); }, { once: true }));
+    clearTimeout(extTimer);
+    if (items.some(({ x }) => x && x.downloading)) extTimer = setTimeout(renderExtensions, 500);
+  }
+
+  /**
+   * Extension pages
+   *
+   * A runtime's page, opened from the Extensions view like an editor tab: what it is, what it does, its version and
+   * size, the memory it works best with, its licence, which apps use it, what this device has, the description an
+   * administrator saw in the Store, and its links. Page tabs sit in the tab strip after the files; they aren't editors.
+   */
+  const pages = [];
+  let activePage = null;
+  function openExtPage(n) {
+    let p = pages.find((x) => x.n === n);
+    if (!p) {
+      p = { id: 'ext:' + n, n, name: (RUNTIMES[n] || { label: n }).label, root: document.createElement('div') };
+      p.root.className = 'page';
+      p.root.hidden = true;
+      editorsEl.appendChild(p.root);
+      pages.push(p);
+    }
+    showPage(p);
+    renderExtPage(p);
+  }
+  function showPage(p) {
+    activePage = p;
+    activate(null, { noNav: true, keepPage: true });
+  }
+  function closePage(p) {
+    const i = pages.indexOf(p);
+    if (i < 0) return;
+    pages.splice(i, 1);
+    p.root.remove();
+    if (activePage === p) {
+      activePage = null;
+      activate(tabs[tabs.length - 1] || null, { noNav: true });
+    } else renderTabs();
+  }
+  function pageTabsHtml() {
+    return pages.map((p) => '<div class="tab page-tab' + (p === activePage ? ' active' : '') + '" role="tab" aria-selected="' + (p === activePage) + '" data-page="' + U.escape(p.id) + '" title="' + U.escape(p.name) + '">' +
+      '<span class="badge file">' + icon('extensions', 15) + '</span><span>' + U.escape(p.name) + '</span>' +
+      '<button class="tab-x" data-close-page="' + U.escape(p.id) + '" title="Close" aria-label="Close ' + U.escape(p.name) + '">' + icon('x', 12) + '</button></div>').join('');
+  }
+
+  /** A description's links taken out of its text, as the Store does: "Label: https://..." lines, then bare addresses. */
+  function splitLinks(raw) {
+    const links = [];
+    const add = (label, url) => {
+      if (links.some((l) => l.url === url)) return;
+      let short = url;
+      try { const u = new URL(url); short = u.host + (u.pathname === '/' ? '' : u.pathname.replace(/\/$/, '')); } catch (e) { /* as written */ }
+      links.push({ label: label || short.split('/')[0], url, short });
+    };
+    let text = String(raw).split('\n').filter((line) => {
+      const m = /^\s*([A-Za-z][\w ]{0,30}):\s*(https?:\/\/\S+)\s*$/.exec(line);
+      if (m) { add(m[1].trim(), m[2]); return false; }
+      return true;
+    }).join('\n');
+    text = text.replace(/,?\s*(?:from\s+)?(https?:\/\/[^\s)]+?)([.,;]?)(?=\s|$)/g, (m, url, end) => { add('', url); return end; });
+    return { text, links };
+  }
+  const JOBS = { 'runtime.python': 'Runs Python files', 'runtime.php': 'Runs PHP files' };
+  async function renderExtPage(p) {
+    const n = p.n;
+    const x = await OS.components.info(n).catch(() => null);
+    const rec = ((window.LOS_CONFIG && window.LOS_CONFIG.components) || []).find((c) => c.provides === n) || {};
+    const r = RUNTIMES[n] || { label: n, use: '' };
+    p.name = x ? x.name : r.label;
+    const icn = x && x.icon ? '<img src="' + U.escape(x.icon) + '" alt="">' : icon('code', 56);
+    let acts = '';
+    let note = '';
+    if (!x) note = 'Not approved on this LiteOS yet. An administrator can approve it in the Store.';
+    else if (x.downloading) acts = '<span class="xp-note">Downloading… ' + (x.downloading.total ? Math.floor((x.downloading.loaded / x.downloading.total) * 100) : 0) + '%</span>';
+    else if (!x.onDevice) acts = '<button class="btn btn-primary" data-ext-get="' + n + '">Download</button>';
+    else {
+      acts = (x.update ? '<button class="btn btn-primary" data-ext-get="' + n + '">Update to ' + U.escape(x.version) + '</button>' : '') +
+        '<button class="btn" data-ext-remove="' + n + '">Uninstall</button>';
+    }
+    const mem = x && x.memory ? (x.memory >= 1024 ? Math.round(x.memory / 102.4) / 10 + ' GB' : x.memory + ' MB') + ' of memory' : '';
+    const apps = (rec.apps || []).map((a) => (window.LOS_app(a) || { name: a }).name).join(', ');
+    const facts = [
+      ['What it does', JOBS[n] || r.label],
+      ['Version', x ? x.version : ''],
+      ['Download', x ? extSize(x.size) : ''],
+      ['Works best with', mem],
+      ['Licence', rec.licence || ''],
+      ['Used by', apps],
+      ['On this device', x ? (x.onDevice ? 'Version ' + x.onDevice + ', ' + extSize(x.size) : 'Not downloaded') : ''],
+    ].filter((f) => f[1]);
+    const { text, links } = splitLinks(rec.description || (x && x.summary) || r.use || '');
+    const about = text.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean)
+      .map((s) => '<p>' + U.escape(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>') + '</p>').join('');
+    p.root.innerHTML = '<div class="xp"><div class="xp-head"><span class="xp-ic">' + icn + '</span><div class="xp-title">' +
+      '<h1>' + U.escape(p.name) + '</h1>' + (x && x.author ? '<div class="xp-by">' + U.escape(x.author) + '</div>' : '') +
+      '<p class="xp-lead">' + U.escape((x && x.summary) || r.use || '') + '</p>' +
+      (acts ? '<div class="xp-acts">' + acts + '</div>' : '') + (note ? '<p class="xp-note">' + U.escape(note) + '</p>' : '') + '</div></div>' +
+      '<h2>Details</h2><dl class="xp-facts">' + facts.map((f) => '<div><dt>' + U.escape(f[0]) + '</dt><dd>' + U.escape(f[1]) + '</dd></div>').join('') + '</dl>' +
+      '<h2>In Code</h2><p class="xp-use">' + U.escape(r.use || '') + '</p>' +
+      (about ? '<h2>About</h2><div class="xp-about">' + about + '</div>' : '') +
+      (links.length ? '<h2>Links</h2><div class="xp-links">' + links.map((l) => '<button class="xp-link" data-link="' + U.escape(l.url) + '" title="' + U.escape(l.url) + '">' +
+        icon('external', 16) + '<span><b>' + U.escape(l.label) + '</b><small>' + U.escape(l.short) + '</small></span></button>').join('') + '</div>' : '') + '</div>';
+    p.root.querySelectorAll('.xp-ic img').forEach((img) => img.addEventListener('error', () => { img.parentNode.innerHTML = icon('code', 56); }, { once: true }));
+    renderTabs();
+    if (x && x.downloading) setTimeout(() => { if (pages.includes(p)) renderExtPage(p); }, 500);
+  }
+  editorsEl.addEventListener('click', async (e) => {
+    const b = e.target.closest('.page button');
+    if (!b) return;
+    if (b.dataset.link) { OS.open('browser', { url: b.dataset.link, newTab: '1' }); return; }
+    if (b.dataset.extGet) {
+      const pg = OS.components.get(b.dataset.extGet, { onProgress: () => {} });
+      setTimeout(() => { pages.forEach(renderExtPage); renderExtensions(); }, 300);
+      await pg;
+      stopRuntimes();
+      pages.forEach(renderExtPage);
+      renderExtensions();
+      return;
+    }
+    if (b.dataset.extRemove) { await removeRuntime(b.dataset.extRemove); pages.forEach(renderExtPage); }
+  });
+  async function removeRuntime(n) {
+    const x = await OS.components.info(n);
+    if (!x) return;
+    const ok = await OS.dialog.confirm({ title: 'Uninstall ' + x.name + '?', message: 'This removes it from this device and frees ' + extSize(x.size) + ' for every account here. Code offers to download it again the next time it’s needed.', okLabel: 'Uninstall', danger: true });
+    if (!ok) return;
+    stopRuntimes();
+    await OS.components.remove(x.id);
+    OS.notify(x.name + ' was uninstalled from this device.', { type: 'success', title: 'Uninstalled' });
+    renderExtensions();
+  }
+  $('#extQuery').addEventListener('input', () => renderExtensions());
+  $('#extList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) { const row = e.target.closest('.ext-row[data-ext]'); if (row) openExtPage(row.dataset.ext); return; }
+    if (b.dataset.extGet) {
+      const p = OS.components.get(b.dataset.extGet, { onProgress: () => {} });
+      setTimeout(renderExtensions, 300);
+      await p;
+      stopRuntimes();
+      renderExtensions();
+      return;
+    }
+    if (b.dataset.extManage) {
+      const n = b.dataset.extManage;
+      const r = b.getBoundingClientRect();
+      const items = [{ label: 'Uninstall', icon: 'trash', danger: true, action: () => removeRuntime(n) }];
+      items.unshift({ label: 'Choose build…', icon: 'settings', action: () => OS.open('store', { component: n }) }, 'sep');
+      OS.menu(items, { x: r.right - 200, y: r.bottom + 4 });
+    }
+  });
+
+  /**
+   * Running Python and PHP
+   *
+   * The terminal command that runs a tab's file: python for .py, php for .php, or null.
+   */
+  function runner(t) {
+    const m = t && /\.(py|php)$/i.exec(t.path || t.name || '');
+    return m ? (m[1].toLowerCase() === 'py' ? 'python' : 'php') : null;
+  }
+
+  /** Stops the runtimes, so the next run starts the version on this device. */
+  function stopRuntimes() {
+    if (window.LOS_python) window.LOS_python.stop();
+    if (window.LOS_php) window.LOS_php.stop();
+  }
+
+  /**
+   * Run › Run Python file or Run PHP file (F5): saves the file if it has changes, then runs python <file> or
+   * php <file> in the terminal (assets/js/python/, assets/js/php/), from the project folder.
+   */
+  async function runFile() {
+    const t = activeTab;
+    const cmd = runner(t);
+    if (!cmd) return;
+    if (!t.path || isDirty(t)) { if (!(await saveTab(t))) return; }
+    const r = projectRoot();
+    const top = r ? (r.endsWith('/') ? r : r + '/') : '';
+    if (!top || !t.path.startsWith(top)) { OS.notify('Open the folder ' + t.path.slice(0, t.path.lastIndexOf('/')) + ' to run this file.', { type: 'info', title: 'Outside the project' }); return; }
+    showPanel('terminal', true);
+    const term = activeTerm || newTerminal();
+    term.run(cmd + ' "' + ('/' + t.path.slice(top.length)).replace(/(["\\$`])/g, '\\$1') + '"', true);
+  }
+
+  /**
+   * Running the folder as a web app
+   *
+   * Run › Run as web app starts PHP's development server (php -S, assets/js/php/) for the open folder on a free
+   * localhost port, in a terminal of its own, and the preview then shows the site (LOS_localhost.view, the same viewer
+   * as the Browser's): pages, links, forms, sessions and fetch, for PHP sites and plain HTML ones alike. A folder with
+   * public/index.php or public/index.html (Laravel, Symfony...) is served from public/. The server picks up saved files
+   * on its own; saving a file reloads the page. Stop web app, or closing its terminal, stops it.
+   *
+   * web is the running app: { term, port, url } (url: the page the preview shows), or null.
+   */
+  let web = null;
+
+  /** What the preview shows: 'file' (the HTML or Markdown tab) or 'web' (the running web app). */
+  let pvMode = 'file';
+  let webView = null;
+  let webReload = 0;
+  const LH = () => window.LOS_localhost;
+  const webRunning = () => !!(web && terms.includes(web.term));
+
+  async function runWebApp() {
+    const root = projectRoot();
+    if (!root) { OS.notify('Open a folder to run it as a web app.', { type: 'info', title: 'No folder open' }); return; }
+    if (!LH() || !window.LOS_php) { OS.notify('Web apps can’t run in this version of Code.', { title: 'Run as web app' }); return; }
+    if (webRunning()) { showWebApp(); return; }
+    for (const t of tabs) if (t.path && isDirty(t) && under(t.path, root)) await saveTab(t);
+    let port = 8000;
+    while (port < 8100 && (await LH().taken(port))) port++;
+    let pub = false;
+    for (const n of ['index.php', 'index.html']) {
+      try { if ((await OS.fs.stat(U.join(root, 'public', n))).type !== 'dir') { pub = true; break; } } catch (e) { /* not there */ }
+    }
+
+    /** Its own terminal first, so opening the panel doesn't also start an empty one. */
+    const term = newTerminal('php -S localhost:' + port + (pub ? ' -t public' : ''));
+    showPanel('terminal', true);
+    web = { term, port, url: 'http://localhost:' + port + '/' };
+    scheduleMenus();
+
+    /** Shown once the server answers; nothing if it stopped first (PHP not available, Ctrl+C...). */
+    const started = Date.now();
+    while (web && web.term === term && terms.includes(term) && Date.now() - started < 180000) {
+      if (await LH().taken(port)) { showWebApp(); return; }
+      if (Date.now() - started > 1500 && term.label === 'shell') break;
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+    if (web && web.term === term) { web = null; scheduleMenus(); }
+  }
+  function showWebApp() {
+    if (!webRunning()) return;
+    pvMode = 'web';
+    if (!previewOpen) showPreview(true); else renderPreview();
+  }
+
+  /** Stops the server (Ctrl+C in its terminal) and puts the preview back on the file. */
+  function stopWebApp() {
+    if (!web) return;
+    const t = web.term;
+    web = null;
+    if (terms.includes(t)) t.cancel();
+    dropWebView();
+    pvMode = 'file';
+    if (previewOpen) renderPreview();
+    scheduleMenus();
+  }
+  function dropWebView() {
+    clearTimeout(webReload);
+    if (webView) { webView.destroy(); webView = null; }
+    $('#pvLocal').hidden = true;
+    $('#pvLocal').innerHTML = '';
+    $('#pvOpen').hidden = true;
+    frame.hidden = false;
+  }
+
+  /** The web app in the preview: the viewer, made once and kept while it runs. */
+  function renderWebApp() {
+    $('#pvEmpty').hidden = true;
+    clearFrame();
+    frame.hidden = true;
+    const box = $('#pvLocal');
+    box.hidden = false;
+    $('#pvOpen').hidden = false;
+    $('#pvTitle').textContent = web.url;
+    if (webView) return;
+    webView = LH().view(box, web.url, {
+      onNavigate: (u) => { if (web) { web.url = u; $('#pvTitle').textContent = u; } },
+      onTitle: () => {},
+      onLoading: () => {},
+      onExternal: (u) => OS.open('browser', { url: u, newTab: '1' }),
+    });
+  }
+
+  /** After a save, the page reloads (the server reads saved files before the next request). */
+  function webSaved() {
+    if (pvMode !== 'web' || !webView) return;
+    clearTimeout(webReload);
+    webReload = setTimeout(() => { if (webView) webView.reload(); }, 400);
+  }
+
+  /**
+   * Terminals
+   *
+   * Terminals in the panel, each with its own shell, and the list beside them.
+   */
+  const termStack = $('#termStack');
+  const termList = $('#termList');
   const terms = [];
   let activeTerm = null;
   let termSeq = 0;
-  function newTerminal() {
+
+  /**
+   * newTerminal
+   *
+   * A new terminal in the panel, with its own shell. A click in its output (not a text selection) puts the keyboard
+   * back on its line, so the line's keys, such as Ctrl+L, keep working. As in a desktop IDE, its name in the list is
+   * what runs in it: "shell" at the prompt, the command's name (python, php...) while one runs. start: a command to
+   * run as soon as it opens (a profile from the menu beside +).
+   */
+  function newTerminal(start) {
     const n = ++termSeq;
     const el = document.createElement('div');
     el.className = 'term-view';
     el.innerHTML = '<div class="term-log" role="log"></div><div class="prompt-row"><span class="prompt">$</span><input type="text" spellcheck="false" autocomplete="off" aria-label="Terminal command" placeholder="Type help for the commands"></div>';
-    termHost.appendChild(el);
+    termStack.appendChild(el);
     const input = el.querySelector('input');
+    const promptEl = el.querySelector('.prompt');
+    el.addEventListener('mouseup', () => { if (!String(window.getSelection() || '')) input.focus({ preventScroll: true }); });
+    let typed = '';
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && /\$\s*$/.test(promptEl.textContent)) typed = input.value; }, true);
     const t = window.CodeTerminal.create({
       OS, el, name: 'Terminal ' + n,
       out: el.querySelector('.term-log'),
       input,
-      prompt: el.querySelector('.prompt'),
+      prompt: promptEl,
       root: projectRoot,
       open: openPath,
       run: () => run(),
       confirm: (o) => OS.dialog.confirm(o),
       changed: fsChanged,
+      runLimit: () => prefs.runLimit,
       removed: forgetRemoved,
       moved: (srcs, intoDir, toPath) => srcs.forEach((s) => followMove(s, toPath || U.join(intoDir, U.basename(s)))),
     });
     t.cd = (dir) => { input.value = ''; t.focus(); t.run('cd "' + dir.replace(/(["\\])/g, '\\$1') + '"', true); };
+    t.label = 'shell';
+    const runLine = t.run.bind(t);
+    t.run = (line, quiet) => { typed = String(line); return runLine(line, quiet); };
+
+    /**
+     * The shell's prompt ends with $; while a command runs it's hidden, or it's the command's own (>>> in Python, an
+     * input() question): that's when the name is the command's.
+     */
+    new MutationObserver(() => {
+      const atShell = promptEl.style.display !== 'none' && /\$\s*$/.test(promptEl.textContent);
+      const word = (typed.trim().split(/\s+/)[0] || '').replace(/^.*\//, '');
+      const label = !atShell && word ? word : 'shell';
+      if (label !== t.label) { t.label = label; renderTermList(); }
+    }).observe(promptEl, { attributes: true, attributeFilter: ['style'], childList: true, characterData: true, subtree: true });
     terms.push(t);
     showTerm(t);
+    if (start) t.run(start, true);
     return t;
   }
   function showTerm(t) {
     activeTerm = t;
     terms.forEach((x) => { x.el.hidden = x !== t; });
-    $('#termName').textContent = t ? t.name : 'Terminal';
+    renderTermList();
     if (t && !$('#panel').hidden && panelTab === 'terminal') t.focus();
   }
-  function killTerm() {
-    const t = activeTerm;
+
+  /** The list of terminals beside them, shown once there are two or more: click one to show it, or close it. */
+  function renderTermList() {
+    termList.hidden = terms.length < 2;
+    if (termList.hidden) { termList.innerHTML = ''; return; }
+    termList.innerHTML = terms.map((t, i) => '<div class="term-item' + (t === activeTerm ? ' active' : '') + '" data-term="' + i + '" role="tab" aria-selected="' + (t === activeTerm) + '" title="' + U.escape(t.name) + '">' +
+      icon('terminal', 14) + '<span>' + U.escape(t.label) + '</span>' +
+      '<button class="icon-btn xs" data-term-kill="' + i + '" title="Close this terminal">' + icon('trash', 13) + '</button></div>').join('');
+  }
+  termList.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-term-kill]');
+    if (k) { e.stopPropagation(); killTerm(terms[+k.dataset.termKill]); return; }
+    const row = e.target.closest('[data-term]');
+    if (row) showTerm(terms[+row.dataset.term]);
+  });
+  function killTerm(which) {
+    const t = which && terms.includes(which) ? which : activeTerm;
     if (!t) return;
+
+    /** What runs in it stops with it: a server left running out of sight would keep its port. */
+    t.cancel();
+    if (web && web.term === t) stopWebApp();
     const i = terms.indexOf(t);
     terms.splice(i, 1);
     t.el.remove();
-    if (terms.length) showTerm(terms[Math.min(i, terms.length - 1)]);
-    else { activeTerm = null; showPanel(null, false); }
+    if (t !== activeTerm) renderTermList();
+    else if (terms.length) showTerm(terms[Math.min(i, terms.length - 1)]);
+    else { activeTerm = null; renderTermList(); showPanel(null, false); }
   }
 
   /**
@@ -1358,11 +1800,19 @@ LiteOS.ready((OS) => {
    */
   function termMenu(btn) {
     const r = btn.getBoundingClientRect();
-    OS.menu([
-      ...terms.map((t) => ({ label: t.name, checked: t === activeTerm, action: () => showTerm(t) })),
+    const open = (start) => () => { showPanel('terminal', true); newTerminal(start); };
+    const items = [
+      { label: 'New terminal', key: 'Ctrl+Shift+`', action: open() },
       'sep',
-      { label: 'New terminal', key: 'Ctrl+Shift+`', action: newTerminal },
-    ], { x: r.left, y: r.bottom + 2 });
+      { label: 'Shell', action: open() },
+    ];
+    if (window.LOS_python) items.push({ label: 'Python', action: open('python') });
+    items.push(
+      'sep',
+      { label: 'Clear terminal', key: 'Ctrl+L', disabled: !activeTerm, action: () => activeTerm && activeTerm.clear() },
+      { label: 'Configure terminal settings', action: () => activityClick('settings') },
+    );
+    window.LOS_menu.open(items, { x: Math.max(8, r.right - 240), y: r.bottom + 2 }, { cls: 'menu-compact' });
   }
 
   /**
@@ -1380,12 +1830,13 @@ LiteOS.ready((OS) => {
 
   /** A line in the Console or Output. The log follows its end only while the reader is there, not while reading above. */
   function addLine(log, level, text) {
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
     const d = document.createElement('div');
     d.className = 'con-line ' + level;
     d.textContent = text;
     log.appendChild(d);
     while (log.childNodes.length > CON_MAX_LINES) log.firstChild.remove();
-    log.scrollTop = log.scrollHeight;
+    if (atEnd) log.scrollTop = log.scrollHeight;
     return d;
   }
   function flushDropped() {
@@ -1433,9 +1884,8 @@ LiteOS.ready((OS) => {
     scratch.setAttribute('title', 'JavaScript scratch page');
     scratch.setAttribute('aria-hidden', 'true');
     scratch.tabIndex = -1;
-    scratch.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' + cspMeta(PREVIEW_CSP) + shim(scratchToken) + '</head><body></body></html>';
-    scratch.addEventListener('load', () => { scratch.dataset.ready = '1'; }, { once: true });
     document.body.appendChild(scratch);
+    loadPreview(scratch, scratchToken, '<!doctype html><html><head><meta charset="utf-8">' + shim(scratchToken) + '</head><body></body></html>');
   }
   function evalTarget() {
     if (previewOpen && frame.dataset.lang === 'html' && frame.dataset.token) return { win: frame.contentWindow, token: frame.dataset.token };
@@ -1461,11 +1911,12 @@ LiteOS.ready((OS) => {
       if (conHistory.length > 200) conHistory.shift();
       conHistAt = conHistory.length;
       lastLine = null;
+      conLog.scrollTop = conLog.scrollHeight;
       addLine(conLog, 'input', code);
       const tgt = evalTarget();
       const id = ++evalSeq;
       const send = () => { try { tgt.win.postMessage({ __losEval: 1, token: tgt.token, id, code }, '*'); } catch (err) { logLine('error', String(err)); } };
-      if (scratch && tgt.win === scratch.contentWindow && !scratch.dataset.ready) scratch.addEventListener('load', send, { once: true });
+      if (scratch && tgt.win === scratch.contentWindow && !scratch.dataset.ready) scratch.addEventListener('previewwritten', send, { once: true });
       else send();
     } else if (e.key === 'ArrowUp' && !conInput.value.includes('\n') && conHistory.length) {
       e.preventDefault();
@@ -1484,6 +1935,25 @@ LiteOS.ready((OS) => {
   });
   function autoGrow() { conInput.style.height = 'auto'; conInput.style.height = Math.min(120, conInput.scrollHeight) + 'px'; }
   conInput.addEventListener('input', autoGrow);
+
+  /**
+   * The preview page's side of loadPreview: "ready" with the frame's current token gets the document, "written" means
+   * the document is in and the console can run code in it.
+   */
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || typeof d.__losPreview !== 'string' || typeof d.token !== 'string') return;
+    const fr = [frame, scratch].find((f) => f && e.source === f.contentWindow);
+    const want = fr && pvDocs.get(fr);
+    if (!want || d.token !== want.tok) return;
+    if (d.__losPreview === 'ready') {
+      fr.dataset.ready = '';
+      fr.contentWindow.postMessage({ __losPreview: 'doc', token: want.tok, doc: want.doc }, '*');
+    } else if (d.__losPreview === 'written') {
+      fr.dataset.ready = '1';
+      fr.dispatchEvent(new Event('previewwritten'));
+    }
+  });
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || d.__losConsole !== 1 || typeof d.token !== 'string') return;
@@ -1536,6 +2006,9 @@ LiteOS.ready((OS) => {
         },
       });
     });
+    tabs.forEach((t) => {
+      if (!t.plain && (t.lang === 'js' || t.lang === 'html')) globalNameProblems(t, list);
+    });
     problems = list;
     const total = list.length + previewErrors.length;
     const c = $('#probCount');
@@ -1545,12 +2018,77 @@ LiteOS.ready((OS) => {
     $('#stProblems').classList.toggle('has', !!total);
     if (panelTab === 'problems' && !$('#panel').hidden) renderProblems();
   }
+
+  /**
+   * Names a page's classic scripts share with the browser's own window, and what a top-level declaration does to them
+   * (checked in Chrome): text-only names store any value as text, read-only names ignore a var's value, and the
+   * names the browser keeps for itself can't be declared at all (var location loads another page instead).
+   */
+  const GLOBAL_TEXT = ['name', 'status'];
+  const GLOBAL_READONLY = ['closed', 'crossOriginIsolated', 'crypto', 'customElements', 'frameElement', 'history', 'indexedDB',
+    'isSecureContext', 'localStorage', 'navigator', 'sessionStorage', 'speechSynthesis', 'trustedTypes'];
+  const GLOBAL_KEPT = ['document', 'location', 'top', 'window'];
+
+  /**
+   * Top-level declarations in a classic script (a .js file without import or export, or an HTML <script> that isn't a
+   * module) that clash with the browser's window, listed as problems. They break in every browser, not just here.
+   */
+  function globalNameProblems(t, list) {
+    const st = t.view.state;
+    const tree = L.ensureSyntaxTree(st, st.doc.length, 100);
+    if (!tree) return;
+    const report = (def, kind) => {
+      const n = st.sliceDoc(def.from, def.to);
+      let msg = null;
+      if (GLOBAL_KEPT.includes(n)) {
+        msg = n === 'location' && kind === 'var'
+          ? '“var location” is window.location: a value loads another page. Use another name.'
+          : '“' + n + '” is the browser’s own name and can’t be declared here. Use another name.';
+      } else if (kind === 'var' && GLOBAL_TEXT.includes(n)) {
+        msg = '“var ' + n + '” is window.' + n + ', which only holds text. Use let, const or another name.';
+      } else if (kind === 'var' && GLOBAL_READONLY.includes(n)) {
+        msg = '“var ' + n + '” is the read-only window.' + n + ', so the value is ignored. Use let, const or another name.';
+      }
+      if (!msg || list.length >= 200) return;
+      const line = st.doc.lineAt(def.from);
+      list.push({ tab: t, pos: def.from, line: line.number, col: def.from - line.from + 1, msg });
+    };
+    const definitions = (node, out) => {
+      for (let c = node.firstChild; c; c = c.nextSibling) {
+        if (c.name === 'VariableDefinition') out.push(c);
+        else if (c.name === 'ObjectPattern' || c.name === 'ArrayPattern' || c.name === 'PatternProperty') definitions(c, out);
+        else if (c.name === 'Equals') { for (c = c.nextSibling; c && c.name !== ','; c = c.nextSibling); if (!c) break; }
+      }
+      return out;
+    };
+    const checkScript = (script) => {
+      for (let c = script.firstChild; c; c = c.nextSibling) if (c.name === 'ImportDeclaration' || c.name === 'ExportDeclaration') return;
+      for (let c = script.firstChild; c; c = c.nextSibling) {
+        if (c.name === 'VariableDeclaration') {
+          const kw = c.firstChild ? c.firstChild.name : '';
+          definitions(c, []).forEach((d) => report(d, kw === 'var' ? 'var' : 'lexical'));
+        } else if (c.name === 'FunctionDeclaration' || c.name === 'ClassDeclaration') {
+          const d = c.getChild('VariableDefinition');
+          if (d) report(d, c.name === 'FunctionDeclaration' ? 'function' : 'lexical');
+        }
+      }
+    };
+    tree.iterate({
+      enter(ref) {
+        if (ref.name !== 'Script') return undefined;
+        const open = ref.node.prevSibling;
+        const isModule = open && open.name === 'OpenTag' && /\btype\s*=\s*["']?module\b/i.test(st.sliceDoc(open.from, open.to));
+        if (!isModule) checkScript(ref.node);
+        return false;
+      },
+    });
+  }
   function renderProblems() {
     const el = $('#probList');
     const groups = [];
     tabs.forEach((t) => { const items = problems.filter((p) => p.tab === t); if (items.length) groups.push({ title: t.name, dim: t.path ? relDir(t.path) : '', items }); });
     let html = groups.map((g, gi) => '<div class="pr-group"><div class="pr-head">' + badge({ type: 'file', name: g.title }) + '<span class="name">' + U.escape(g.title) + '</span><span class="dim">' + U.escape(g.dim) + '</span><span class="sr-n">' + g.items.length + '</span></div>' +
-      g.items.map((p, i) => '<div class="pr-item" data-g="' + gi + '" data-i="' + i + '"><span class="pr-msg">' + U.escape(p.msg) + '</span><span class="dim">Ln ' + p.line + ', Col ' + p.col + '</span></div>').join('') + '</div>').join('');
+      g.items.map((p, i) => '<div class="pr-item" data-g="' + gi + '" data-i="' + i + '"><span class="pr-msg" title="' + U.escape(p.msg) + '">' + U.escape(p.msg) + '</span><span class="dim">Ln ' + p.line + ', Col ' + p.col + '</span></div>').join('') + '</div>').join('');
     if (previewErrors.length) {
       html += '<div class="pr-group"><div class="pr-head"><span class="name">Live preview</span><span class="sr-n">' + previewErrors.length + '</span></div>' +
         previewErrors.map((m) => '<div class="pr-item preview"><span class="pr-msg">' + U.escape(m) + '</span></div>').join('') + '</div>';
@@ -1685,6 +2223,7 @@ LiteOS.ready((OS) => {
     if (kind === 'cut') t.view.dispatch(st.replaceSelection(''), { userEvent: 'delete.cut' });
   }
   function run() {
+    if (pvMode === 'web' && webRunning() && previewOpen) { if (webView) webView.reload(); else renderPreview(); return; }
     if (activeTab && isPreviewable(activeTab.lang)) previewTab = activeTab;
     if (!previewOpen) showPreview(true); else { imgCache.clear(); renderPreview(); }
   }
@@ -1750,6 +2289,7 @@ LiteOS.ready((OS) => {
         'sep',
         { label: 'Explorer', key: 'Ctrl+Shift+E', checked: prefs.sidebar && prefs.view === 'explorer', action: () => activityClick('explorer') },
         { label: 'Search', key: 'Ctrl+Shift+F', checked: prefs.sidebar && prefs.view === 'search', action: () => activityClick('search') },
+        { label: 'Extensions', key: 'Ctrl+Shift+X', checked: prefs.sidebar && prefs.view === 'extensions', action: () => activityClick('extensions') },
         { label: 'Settings', key: 'Ctrl+,', checked: prefs.sidebar && prefs.view === 'settings', action: () => activityClick('settings') },
         'sep',
         { label: 'Side bar', key: 'Ctrl+B', checked: prefs.sidebar, action: () => toggleSidebar() },
@@ -1777,7 +2317,12 @@ LiteOS.ready((OS) => {
         { label: 'Previous tab', key: 'Ctrl+Shift+Tab', disabled: tabs.length < 2, action: () => nextTab(-1) },
       ] },
       { label: 'Run', items: [
+        { label: runner(activeTab) === 'php' ? 'Run PHP file' : 'Run Python file', key: 'F5', disabled: !runner(activeTab), action: runFile },
         { label: 'Run preview', key: 'Ctrl+Enter', action: run },
+        'sep',
+        { label: webRunning() ? 'Show web app' : 'Run as web app', disabled: !projectRoot(), action: runWebApp },
+        { label: 'Stop web app', disabled: !webRunning(), action: stopWebApp },
+        { label: 'Open web app in Browser', disabled: !webRunning(), action: () => web && OS.open('browser', { url: web.url, newTab: '1' }) },
         'sep',
         { label: 'New terminal', key: 'Ctrl+Shift+`', action: () => { showPanel('terminal', true); newTerminal(); } },
         { label: 'Clear console', action: clearConsole },
@@ -1938,6 +2483,7 @@ LiteOS.ready((OS) => {
    */
   const ACTIONS = {
     newFile: newUntitled, openFile: openFileDialog, openFolder, run, clearConsole,
+    openWebApp: () => { if (web) OS.open('browser', { url: web.url, newTab: '1' }); },
     clearOutput: () => { outLog.innerHTML = ''; },
     togglePanel: () => showPanel(panelTab), closePanel: () => showPanel(null, false), togglePreview,
     toggleSidebar: () => toggleSidebar(),
@@ -1970,6 +2516,10 @@ LiteOS.ready((OS) => {
     if (e.button === 1) { e.preventDefault(); const tEl = e.target.closest('.tab'); const t = tEl && tabs.find((x) => x.id === +tEl.dataset.id); if (t) closeTab(t); }
   });
   tabsEl.addEventListener('click', (e) => {
+    const xp = e.target.closest('[data-close-page]');
+    if (xp) { e.stopPropagation(); const p = pages.find((y) => y.id === xp.dataset.closePage); if (p) closePage(p); return; }
+    const pEl = e.target.closest('[data-page]');
+    if (pEl) { const p = pages.find((y) => y.id === pEl.dataset.page); if (p && p !== activePage) { showPage(p); renderExtPage(p); } return; }
     const x = e.target.closest('[data-close]');
     if (x) { e.stopPropagation(); const t = tabs.find((y) => y.id === +x.dataset.close); if (t) closeTab(t); return; }
     const tEl = e.target.closest('.tab');
@@ -2019,7 +2569,9 @@ LiteOS.ready((OS) => {
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && k === 'k' && !inField) { e.preventDefault(); e.stopPropagation(); chord = setTimeout(() => { chord = 0; }, 1500); return; }
-    if (mod && e.shiftKey && k === 'p') fn = () => openPalette('>');
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'l' && e.target.closest && e.target.closest('#panel') && !e.target.closest('input, textarea')) {
+      fn = () => (panelTab === 'console' ? clearConsole() : panelTab === 'output' ? (outLog.innerHTML = '') : activeTerm && activeTerm.clear());
+    } else if (mod && e.shiftKey && k === 'p') fn = () => openPalette('>');
     else if (mod && !e.shiftKey && !e.altKey && k === 'p') fn = () => openPalette('');
     else if (mod && k === 's') fn = e.altKey ? saveAll : () => activeTab && saveTab(activeTab, e.shiftKey);
     else if (mod && !e.shiftKey && k === 'o') fn = openFileDialog;
@@ -2029,9 +2581,11 @@ LiteOS.ready((OS) => {
     else if (mod && e.shiftKey && (e.key === '`' || e.key === '~' || e.code === 'Backquote')) fn = () => { showPanel('terminal', true); newTerminal(); };
     else if (mod && (e.key === '`' || e.code === 'Backquote')) fn = () => showPanel('terminal');
     else if (mod && e.shiftKey && k === 'e') fn = () => activityClick('explorer');
+    else if (mod && e.shiftKey && k === 'x') fn = () => activityClick('extensions');
     else if (mod && e.shiftKey && k === 'f') fn = () => { if (!prefs.sidebar) toggleSidebar(true); showView('search'); const t = activeTab; const s = t && t.view.state.sliceDoc(t.view.state.selection.main.from, t.view.state.selection.main.to); if (s && !s.includes('\n')) sQuery.value = s; sQuery.focus(); sQuery.select(); if (s) runSearch(); };
     else if (mod && e.key === ',') fn = () => activityClick('settings');
     else if (mod && k === 'enter') fn = run;
+    else if (e.key === 'F5' && !mod && !e.altKey && !e.shiftKey && runner(activeTab)) fn = runFile;
     else if (mod && !e.shiftKey && !e.altKey && k === 'g') fn = goToLine;
     else if (mod && !e.altKey && !e.shiftKey && k === 'h' && activeTab) fn = ed(SR.openSearchPanel);
     else if (mod && e.altKey && (e.key === '[' || e.code === 'BracketLeft')) fn = ed(L.foldAll);

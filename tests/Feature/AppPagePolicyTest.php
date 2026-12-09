@@ -59,6 +59,14 @@ class AppPagePolicyTest extends TestCase
         $this->assertNotSame($first, $second);
     }
 
+    public function test_code_carries_the_policy_and_points_its_preview_frame_at_the_preview_page(): void
+    {
+        $page = $this->get('/apps/code')->assertOk();
+
+        $this->assertNotNull($this->nonceOf((string) $page->headers->get('Content-Security-Policy')));
+        $page->assertSee('data-src="'.route('apps.code.preview').'"', false);
+    }
+
     /**
      * The preview page runs the page someone is writing: its own inline scripts and https, nothing from LiteOS, framed
      * only by LiteOS. It needs no session, so it works signed out and starts none.
