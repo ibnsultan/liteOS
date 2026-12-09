@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Support\AppRegistry;
-use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Vite;
 
 /**
  * AppsController
@@ -20,7 +21,17 @@ use Illuminate\Support\Facades\Gate;
  */
 class AppsController extends Controller
 {
-    public function show(Request $request, string $app, AppRegistry $apps): View|RedirectResponse
+    /**
+     * Apps whose pages can't take the script policy yet, with the reason. They keep the default headers
+     * (App\Http\Middleware\SecurityHeaders) until the reason is fixed.
+     *
+     * @var array<string, string>
+     */
+    const WITHOUT_SCRIPT_POLICY = [
+        'code' => 'its live preview writes the page into a srcdoc frame, which would inherit the policy',
+    ];
+
+    public function show(Request $request, string $app, AppRegistry $apps): Response|RedirectResponse
     {
         abort_if($apps->find($app) === null || ! view()->exists('apps.'.$app), 404);
 
@@ -36,6 +47,20 @@ class AppsController extends Controller
             return redirect()->route('home');
         }
 
-        return view('apps.'.$app);
+        if (isset(self::WITHOUT_SCRIPT_POLICY[$app])) {
+            return response()->view('apps.'.$app);
+        }
+
+        $nonce = Vite::useCspNonce();
+
+        return response()->view('apps.'.$app)->header('Content-Security-Policy', self::scriptPolicy($nonce));
+    }
+
+    /**
+     * The policy for an app page, with this request's nonce.
+     */
+    public static function scriptPolicy(string $nonce): string
+    {
+        return "script-src 'self' 'nonce-{$nonce}' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
     }
 }
