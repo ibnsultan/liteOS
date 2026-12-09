@@ -55,11 +55,30 @@
   let calUntil = 0;
   const CAL_AHEAD = 15 * 60000;
 
-  const key = (k) => 'los.reminders.' + (user && user.id != null ? user.id : 'me') + '.' + k;
+  /** Snoozes, what has rung and the last time it looked ({ snoozes, calSnoozes, rung, last }), read at start. */
+  const STATE = '/.apps/clock/reminders.json';
+  let kept = {};
+  let keptAt = 0;
   const store = {
-    get(k, d) { try { const v = localStorage.getItem(key(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch (e) { /* private window */ } },
+    get(k, d) { return kept[k] == null ? d : kept[k]; },
+    set(k, v) { kept[k] = v; if (k !== 'last') saveSoon(); },
   };
+  async function loadKept() {
+    try {
+      const r = await H.api('fs.read', undefined, { path: STATE, track: '0' });
+      const v = JSON.parse(String(r.content || '{}'));
+      kept = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch (e) { kept = {}; }
+  }
+  async function saveKept() {
+    keptAt = Date.now();
+    const content = JSON.stringify(kept);
+    try { await H.api('fs.write', { path: STATE, content }); } catch (e) {
+      try { await H.api('fs.mkdir', { path: '/.apps/clock' }); await H.api('fs.write', { path: STATE, content }); } catch (x) { /* tried again in five minutes */ }
+    }
+  }
+  let saveTimer = 0;
+  function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveKept, 1500); }
 
   async function read(path) {
     try {
@@ -231,7 +250,7 @@
   }
 
   /**
-   * tick
+   * The tick
    *
    * Rings, in turn, the alarms, the snoozed alarms and the timers that came due since the last moment checked, then
    * the calendar's reminders.
@@ -271,11 +290,12 @@
     calTick(from, now);
     publishNext(now, store.get('snoozes', []));
     last = now;
-    if (!tick.saved || now - tick.saved > 10000) { store.set('last', now); tick.saved = now; }
+    store.set('last', now);
+    if (now - keptAt > 300000) saveKept();
   }
 
   /**
-   * start
+   * Start
    *
    * The first tick catches up on what came due while LiteOS was closed, up to a day back. Clock can also dismiss a
    * timer or alarm that is ringing (its own Stop button).
@@ -284,7 +304,9 @@
     if (started) return;
     started = true;
     user = H.state.user;
-    await load();
+    await Promise.all([load(), loadKept()]);
+    keptAt = Date.now();
+    window.addEventListener('pagehide', () => { if (started) saveKept(); });
     const before = store.get('last', 0);
     last = before && Date.now() - before < DAY ? before : Date.now();
     tick();
