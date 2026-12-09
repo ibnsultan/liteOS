@@ -24,8 +24,8 @@
       <button type="button" class="pe-tool" role="tab" aria-selected="false" data-tool="background" aria-label="Background" title="Background" disabled></button>
     </div>
     <div class="pe-right">
-      <button type="button" class="btn btn-primary pe-saveopts" id="saveBtn" aria-haspopup="menu" title="Save options" disabled><span>Save options</span></button>
-      <button type="button" class="btn pe-cancel" id="cancelBtn" title="Close without saving">Cancel</button>
+      <button type="button" class="btn btn-primary pe-saveopts" id="saveBtn" aria-haspopup="menu" aria-label="Save options" title="Save options" disabled><span class="pe-btn-ico" id="saveIco" aria-hidden="true"></span><span class="pe-btn-text">Save options</span></button>
+      <button type="button" class="btn pe-cancel" id="cancelBtn" aria-label="Cancel" title="Close without saving"><span class="pe-btn-ico" id="cancelIco" aria-hidden="true"></span><span class="pe-btn-text">Cancel</span></button>
     </div>
   </header>
   <div class="pe-body" id="body">

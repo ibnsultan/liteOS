@@ -17,7 +17,10 @@
  *          saved through the server), so the subject's edge is softened as it is on the whole picture.
  */
 (function () {
-  const isBusy = (fixes, bg) => (fixes && fixes.length) || (bg && bg.mode !== 'none' && bg.strokes && bg.strokes.some((s) => s.keep));
+  /** The masks the model found, by id (a canvas each, white, its alpha the subject), kept while Photos is open. */
+  const masks = new Map();
+  const hasSubject = (bg) => !!bg && ((bg.auto && masks.has(bg.auto)) || (bg.strokes && bg.strokes.some((s) => s.keep)));
+  const isBusy = (fixes, bg) => (fixes && fixes.length) || (bg && bg.mode !== 'none' && hasSubject(bg));
 
   /**
    * Fills the pixels of data (w × h, RGBA) where hole is 1, from the others, by push-pull: the pixels around the hole
@@ -148,22 +151,44 @@
     ctx.putImageData(img, x0, y0);
   }
 
-  /** The subject painted by the strokes, as an alpha mask the size of a canvas, its edge softened. */
-  function subjectMask(w, h, strokes, k, full) {
+  /**
+   * The subject, as an alpha mask the size of a canvas, its edge softened: the model's mask (auto) stretched over the
+   * whole picture (at k, its corner at autoAt), then the strokes painted on it and erased from it.
+   */
+  function subjectMask(w, h, strokes, k, full, auto, autoAt) {
     const m = document.createElement('canvas');
     m.width = w; m.height = h;
     const c = m.getContext('2d');
+    const found = auto && masks.get(auto);
+    if (found) {
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(found, (autoAt ? autoAt[0] : 0) * k, (autoAt ? autoAt[1] : 0) * k, full ? full[0] : w, full ? full[1] : h);
+    }
     c.lineCap = 'round';
     c.lineJoin = 'round';
+
+    /** A soft stroke (soft, 0 to 100) is drawn apart and blurred by up to its own radius. */
+    const draw = (g, s) => {
+      g.strokeStyle = '#fff';
+      g.lineWidth = Math.max(1, s.r * 2 * k);
+      g.beginPath();
+      s.pts.forEach((p, i) => (i ? g.lineTo(p[0] * k, p[1] * k) : g.moveTo(p[0] * k, p[1] * k)));
+      if (s.pts.length === 1) g.lineTo(s.pts[0][0] * k + 0.1, s.pts[0][1] * k);
+      g.stroke();
+    };
     strokes.forEach((s) => {
       c.globalCompositeOperation = s.keep ? 'source-over' : 'destination-out';
-      c.strokeStyle = '#fff';
-      c.fillStyle = '#fff';
-      c.lineWidth = Math.max(1, s.r * 2 * k);
-      c.beginPath();
-      s.pts.forEach((p, i) => (i ? c.lineTo(p[0] * k, p[1] * k) : c.moveTo(p[0] * k, p[1] * k)));
-      if (s.pts.length === 1) c.lineTo(s.pts[0][0] * k + 0.1, s.pts[0][1] * k);
-      c.stroke();
+      if (!s.soft) { draw(c, s); return; }
+      const t = document.createElement('canvas');
+      t.width = w; t.height = h;
+      const tg = t.getContext('2d');
+      tg.lineCap = 'round';
+      tg.lineJoin = 'round';
+      draw(tg, s);
+      c.filter = 'blur(' + Math.max(0.5, (s.soft / 100) * s.r * k).toFixed(1) + 'px)';
+      c.drawImage(t, 0, 0);
+      c.filter = 'none';
+      t.width = 0;
     });
     const soft = Math.max(1, Math.round(Math.min(full ? full[0] : w, full ? full[1] : h) / 300));
     const f = document.createElement('canvas');
@@ -177,7 +202,7 @@
 
   function background(ctx, bg, k, full) {
     const w = ctx.canvas.width, h = ctx.canvas.height;
-    const mask = subjectMask(w, h, bg.strokes, k, full);
+    const mask = subjectMask(w, h, bg.strokes, k, full, bg.auto, bg.autoAt);
     const subject = document.createElement('canvas');
     subject.width = w; subject.height = h;
     const sc = subject.getContext('2d');
@@ -216,9 +241,9 @@
     const ctx = out.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(src, 0, 0);
     (fixes || []).forEach((op) => { if (op.t === 'heal') heal(ctx, op, k); else if (op.t === 'redeye') redeye(ctx, op, k); });
-    if (bg && bg.mode !== 'none' && bg.strokes && bg.strokes.some((s) => s.keep)) background(ctx, bg, k, full);
+    if (bg && bg.mode !== 'none' && hasSubject(bg)) background(ctx, bg, k, full);
     return out;
   }
 
-  window.PE_retouch = { apply, subjectMask, isBusy };
+  window.PE_retouch = { apply, subjectMask, isBusy, hasSubject, masks };
 })();

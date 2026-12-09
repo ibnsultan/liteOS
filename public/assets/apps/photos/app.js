@@ -1,51 +1,54 @@
-/*
-|--------------------------------------------------------------------------
-| Photos
-|--------------------------------------------------------------------------
-|
-| Crop, straighten, turn, flip and resize a picture, then save it or a copy. The edits are one set of steps kept apart
-| from the picture (st), so any of them can be undone, changed or reset until saving; the picture itself is only
-| changed by Save (over the original). The editor draws from a preview of at most about 4 megapixels, so a big photo
-| stays light on a thin client, and applies the steps to the full picture only when saving (up to 16 megapixels).
-|
-| The steps, in the order they're drawn: the picture turned by quarter turns (rot), flipped as it then shows (fh, fv),
-| straightened by an angle (ang, scaled up just enough that no corner is left empty), then cropped (crop, a part of
-| that frame from 0 to 1) and resized when saved (size: a scale of the crop, or a width and height of its own).
-|
-| Opened from Files with several pictures (args.resize, their paths one a line), it shows Resize pictures instead: a
-| size (Small, Medium, Large, Phone, a width and height of your own, or a percentage), whether to only make pictures
-| smaller, to replace the originals (to the Trash) or save copies beside them ("Beach (Small).jpg"), and the format.
-| Each is drawn smaller here, or on the server when it's over 16 megapixels, one at a time.
-|
-| Opened without a picture, Photos shows your photos (every picture it can edit, anywhere on your drive, newest first,
-| by month, in rows that keep each photo's shape, as Media's Photos); one opens for editing, and the arrow at the left
-| of the editor's bar goes back to them.
-|
-| Laid out as Windows' photo editor: Reset, Undo and Redo at the left of the bar, the tools in the middle, Save options
-| (Save, and Save as copy, which asks the name, folder, format and size) and Cancel at the right. Crop's controls are under the picture: the angle over a ticked
-| slider, then turn left and right, the aspect ratio, and the flips. Adjust (light and colour sliders) and Filters
-| (Auto enhance, the filters and their strength) are panes at the side, and show the picture as cropped.
-|
-| Mark up (marks, drawn by assets/js/marks.js, shared with Screenshot): a floating bar under the picture with a pen,
-| a highlighter, shapes, text, blur, pixelate and an eraser. Marks are kept in the frame's pixels (after turning and
-| straightening, before the crop), so a later crop leaves them where they were drawn and a turn or flip takes them
-| along; they're drawn last, over the colour and the vignette.
-|
-| Retouch (a spot-fix brush and red eye) and Background (blur, take out or replace what's behind the subject the
-| person paints) are done by retouch.js on the picture's own pixels (fixes, bg), before colour and before it's turned:
-| on screen to the working copy (fixed), and when saving to the full picture (up to 16 megapixels).
-|
-| Colour (adj, filter) is done by adjust.js (PE_adjust, WebGL): on screen from a copy of the preview of at most 2
-| megapixels (work, its result in tinted), and when saving on the saved picture itself, after the crop and resize;
-| the vignette is drawn last, so it centres on what's kept.
-|
-| A picture over 16 megapixels is opened on the server (OS.media.picture, App\Services\PictureJobs with GD), so the
-| browser never holds it whole: the preview is a small copy the server makes, and saving draws the edited picture in
-| bands of about 4 megapixels, each from the part of the picture under it (fetched at the size it's needed), sends
-| them to the server, and gets back the picture they make, at its full size. Without the server it's opened in the
-| browser as before and saved at 16 megapixels.
-|
-*/
+/**
+ * Photos
+ *
+ * Crop, straighten, turn, flip and resize a picture, then save it or a copy. The edits are one set of steps kept apart
+ * from the picture (st), so any of them can be undone, changed or reset until saving; the picture itself is only
+ * changed by Save (over the original). The editor draws from a preview of at most about 4 megapixels, so a big photo
+ * stays light on a thin client, and applies the steps to the full picture only when saving (up to 16 megapixels).
+ *
+ * The steps, in the order they're drawn: the picture turned by quarter turns (rot), flipped as it then shows (fh, fv),
+ * straightened by an angle (ang, scaled up just enough that no corner is left empty), then cropped (crop, a part of
+ * that frame from 0 to 1) and resized when saved (size: a scale of the crop, or a width and height of its own).
+ *
+ * Opened from Files with several pictures (args.resize, their paths one a line), it shows Resize pictures instead: a
+ * size (Small, Medium, Large, Phone, a width and height of your own, or a percentage), whether to only make pictures
+ * smaller, to replace the originals (to the Trash) or save copies beside them ("Beach (Small).jpg"), and the format.
+ * Each is drawn smaller here, or on the server when it's over 16 megapixels, one at a time.
+ *
+ * Opened without a picture, Photos shows your photos (every picture it can edit, anywhere on your drive, newest first,
+ * by month, in rows that keep each photo's shape, as Media's Photos); one opens for editing, and the arrow at the left
+ * of the editor's bar goes back to them.
+ *
+ * Laid out as Windows' photo editor: Reset, Undo and Redo at the left of the bar, the tools in the middle, Save options
+ * (Save, and Save as copy, which asks the name, folder, format and size) and Cancel at the right. Crop's controls are
+ * under the picture: the angle over a ticked slider, then turn left and right, the aspect ratio, and the flips. Adjust
+ * (light and colour sliders) and Filters (Auto enhance, the filters and their strength) are panes at the side, and show
+ * the picture as cropped.
+ *
+ * Mark up (marks, drawn by assets/js/marks.js, shared with Screenshot): a floating bar under the picture with a pen, a
+ * highlighter, shapes, text, blur, pixelate and an eraser. Marks are kept in the frame's pixels (after turning and
+ * straightening, before the crop), so a later crop leaves them where they were drawn and a turn or flip takes them
+ * along; they're drawn last, over the colour and the vignette.
+ *
+ * Retouch (a spot-fix brush and red eye) and Background (blur, take out or replace what's behind the subject: found by
+ * the background-removal model on this device when a mode is chosen (bg-worker.js, OS.components
+ * "model.background-removal"), then added to or removed from with the background brush tool) are done by retouch.js on
+ * the picture's own pixels (fixes, bg), before colour and before it's turned: on screen to the working copy (fixed),
+ * and when saving to the full picture (up to 16 megapixels).
+ *
+ * Colour (adj, filter) is done by adjust.js (PE_adjust, WebGL): on screen from a copy of the preview of at most 2
+ * megapixels (work, its result in tinted), and when saving on the saved picture itself, after the crop and resize; the
+ * vignette is drawn last, so it centres on what's kept.
+ *
+ * A picture over 16 megapixels is opened on the server (OS.media.picture, App\Services\PictureJobs with GD), so the
+ * browser never holds it whole: the preview is a small copy the server makes, and saving draws the edited picture in
+ * bands of about 4 megapixels, each from the part of the picture under it (fetched at the size it's needed), sends them
+ * to the server, and gets back the picture they make, at its full size. Without the server it's opened in the browser
+ * as before and saved at 16 megapixels.
+ *
+ * PE_SCRIPT is this script's address, read while it loads (later it's gone), so the worker beside it can be found.
+ */
+const PE_SCRIPT = document.currentScript ? document.currentScript.src : location.href;
 LiteOS.ready((OS) => {
   const $ = (s, r) => (r || document).querySelector(s);
   const U = OS.util;
@@ -61,8 +64,7 @@ LiteOS.ready((OS) => {
     ['3:4', '3:4'], ['4:3', '4:3'], ['2:3', '2:3'], ['3:2', '3:2'], ['5:7', '5:7'], ['7:5', '7:5'], ['1:2', '1:2'], ['2:1', '2:1']];
   const SCALES = [['100', '100%'], ['75', '75%'], ['50', '50%'], ['25', '25%']];
 
-  /** In-app glyphs, LiteOS's line style. */
-  const P = window.LOS_ICON_PATHS || {};
+  const P =window.LOS_ICON_PATHS || {};
   Object.assign(P, {
     'pe-rotl': 'M4 9V4.5 M4 9h4.5 M4.6 8.6A8 8 0 1 1 4 13',
     'pe-rotr': 'M20 9V4.5 M20 9h-4.5 M19.4 8.6A8 8 0 1 0 20 13',
@@ -151,6 +153,10 @@ LiteOS.ready((OS) => {
   $('#compareBtn').innerHTML = ico('pe-compare');
   $('#infoBtn').innerHTML = ico('info');
   $('#saveBtn').insertAdjacentHTML('beforeend', ico('down', 14));
+
+  /** In a narrow window Save options and Cancel show only these (photos.css). */
+  $('#saveIco').innerHTML = ico('save', 18);
+  $('#cancelIco').innerHTML = ico('x', 18);
   document.querySelectorAll('.pe-tool').forEach((b) => { b.innerHTML = peIcon(b.dataset.tool, 20) + '<span class="pe-tool-name">' + b.getAttribute('aria-label') + '</span>'; });
   const ACT_ICONS = { 'turn-l': 'pe-rotl', 'turn-r': 'pe-rotr', 'flip-h': 'pe-fliph', 'flip-v': 'pe-flipv' };
   document.querySelectorAll('#cropbar [data-act]').forEach((b) => { b.innerHTML = ico(ACT_ICONS[b.dataset.act], 20); });
@@ -269,8 +275,9 @@ LiteOS.ready((OS) => {
     if (g) setTimeout(() => rove(g), 0);
   });
 
-  /** What the picture shows, for screen readers (the canvas is an image named after it). */
   let described = '';
+
+  /** What the picture shows, for screen readers (the canvas is an image named after it). */
   function describe() {
     const v = $('#view');
     let t = 'No picture open';
@@ -345,9 +352,9 @@ LiteOS.ready((OS) => {
   }
 
   /**
-   * The edited picture, w × h, drawn from src (which has k pixels per picture pixel); white behind it for JPEG. colour:
-   * true works the light, colour and filter out on the result (src is then the picture as it was), false leaves them
-   * (src already has them, as tinted does); the vignette is drawn either way.
+   * The edited picture, w × h, drawn from src (which has k pixels per picture pixel); white behind it for JPEG.
+   * colour true works the light, colour and filter out on the result (src is then the picture as it was); false
+   * leaves them (src already has them, as tinted does). The vignette is drawn either way.
    */
   function render(src, k, w, h, opaque, colour) {
     return renderBand(src, k, null, w, h, 0, h, opaque, colour);
@@ -411,25 +418,26 @@ LiteOS.ready((OS) => {
     return [x1 * Math.cos(t) - y1 * Math.sin(t) + sw / 2, x1 * Math.sin(t) + y1 * Math.cos(t) + sh / 2];
   }
   const coverNow = () => cover(frameW(), frameH(), (st.ang * Math.PI) / 180);
-
-  /** The subject painted for Background, tinted in the accent, for showing over the picture while it's painted. */
   let maskKey = '';
   let maskCv = null;
+
+  /** The subject painted for Background, tinted in the accent, for showing over the picture while it's painted. */
   function maskOverlay() {
-    if (!work || !st.bg.strokes.length) return null;
-    const key = JSON.stringify(st.bg.strokes) + work.width;
+    if (!work || !RT.hasSubject(st.bg)) return null;
+    const key = JSON.stringify([st.bg.strokes, st.bg.auto]) + work.width;
     if (key === maskKey && maskCv) return maskCv;
     maskKey = key;
     if (maskCv) { maskCv.width = 0; maskCv.height = 0; }
-    maskCv = RT.subjectMask(work.width, work.height, st.bg.strokes, work.width / sw);
+    maskCv = RT.subjectMask(work.width, work.height, st.bg.strokes, work.width / sw, undefined, st.bg.auto);
     const g = maskCv.getContext('2d');
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2F6FD6';
     g.fillRect(0, 0, maskCv.width, maskCv.height);
     return maskCv;
   }
-  /** A checkerboard, under a picture whose background was taken out. */
   let checker = null;
+
+  /** A checkerboard, under a picture whose background was taken out. */
   function checkerOf(g) {
     if (!checker) {
       const c = document.createElement('canvas');
@@ -441,7 +449,7 @@ LiteOS.ready((OS) => {
     }
     return g.createPattern(checker, 'repeat');
   }
-  const bgRemoved = () => st.bg.mode === 'remove' && st.bg.strokes.some((x) => x.keep);
+  const bgRemoved = () => st.bg.mode === 'remove' && RT.hasSubject(st.bg);
 
   /** The ratio width / height the crop keeps, or 0 for a free one; Original is the picture's own, as it's turned. */
   function ratioValue() {
@@ -662,6 +670,7 @@ LiteOS.ready((OS) => {
     const W = compare ? sw : cropping ? frameW() : c.w, H = compare ? sh : cropping ? frameH() : c.h;
     const k = Math.max(0.01, Math.min((r.width - 2 * m) / W, (r.height - 2 * m) / H, 4));
     fit = { x: Math.round((r.width - W * k) / 2), y: Math.round((r.height - H * k) / 2), k };
+    if (scan && !scan.hidden) placeScan();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(fit.x, fit.y);
     if (compare) {
@@ -684,7 +693,9 @@ LiteOS.ready((OS) => {
       if (bgRemoved()) { g.fillStyle = checkerOf(g); g.fillRect(0, 0, c.w * k, c.h * k); }
       g.translate(-c.x * k, -c.y * k);
       drawFrame(g, tinted, k);
-      if (tool === 'background' && st.bg.strokes.length) {
+
+      /** The subject's mask, tinted, while the background brush tool is on (as Windows shows it). */
+      if (tool === 'background' && bgUi.on && RT.hasSubject(st.bg)) {
         const mo = maskOverlay();
         if (mo) { g.globalAlpha = 0.32; drawFrame(g, mo, k); g.globalAlpha = 1; }
       }
@@ -761,7 +772,7 @@ LiteOS.ready((OS) => {
   function paintCropBar() {
     bar.hidden = !img || tool !== 'crop';
     $('#markbar').hidden = !img || tool !== 'markup';
-    box.classList.toggle('marking', (tool === 'markup' || tool === 'retouch' || tool === 'background') && !compare);
+    box.classList.toggle('marking', (tool === 'markup' || tool === 'retouch' || (tool === 'background' && bgUi.on)) && !compare);
     box.dataset.mtool = tool === 'retouch' && rt.mode === 'redeye' ? 'redeye' : tool === 'markup' ? mk.tool : 'brush';
     const a = $('#angIn');
     if (document.activeElement !== a || pending == null) a.value = String(st.ang);
@@ -790,7 +801,7 @@ LiteOS.ready((OS) => {
     rove(document);
     if (tool === 'filters') thumbsSoon(0);
     if (tool !== 'markup') { closeMfly(); commitText(); }
-    say({ crop: 'Crop', adjust: 'Adjust', filters: 'Filters', markup: 'Mark up. ' + MTOOL_NAMES[mk.tool], retouch: 'Retouch', background: 'Background. Paint over what to keep.' }[tool]);
+    say({ crop: 'Crop', adjust: 'Adjust', filters: 'Filters', markup: 'Mark up. ' + MTOOL_NAMES[mk.tool], retouch: 'Retouch', background: 'Background. Choose Blur, Remove or Replace.' }[tool]);
   }
   $('#tools').addEventListener('click', (e) => {
     const b = e.target.closest('.pe-tool');
@@ -827,17 +838,21 @@ LiteOS.ready((OS) => {
         '<button type="button" class="btn" id="rtClear">Take off all fixes</button></section>';
     } else if (tool === 'background') {
       pane.setAttribute('aria-label', 'Background');
-      pane.innerHTML = '<section class="pe-adj"><h3 class="pe-adj-head">Background</h3>' +
+      pane.innerHTML = '<section class="pe-adj pe-bgpane"><h3 class="pe-adj-head">Background</h3>' +
         '<div class="pe-bgmodes" role="radiogroup" aria-label="What to do with the background" data-rove="row" data-rove-pick>' + [['blur', 'Blur'], ['remove', 'Remove'], ['replace', 'Replace']].map(([id, l]) =>
-          '<button type="button" class="pe-bgmode" role="radio" data-bg="' + id + '" aria-checked="false"><span class="pe-bgico">' + peIcon('bg-' + id, 40) + '</span><span>' + l + '</span></button>').join('') + '</div>' +
-        '<div class="pe-adj-row" id="bgAmtRow"><label class="pe-adj-name" for="bgAmt"><span>Blur</span></label><output id="bgAmtOut" for="bgAmt"></output><input type="range" id="bgAmt" min="2" max="60" step="1"></div>' +
+          '<button type="button" class="pe-bgmode" role="radio" data-bg="' + id + '" aria-checked="false"><span class="pe-bgico"><img src="' + esc(new URL('bg-sample-' + id + '.jpg', PE_SCRIPT).href) + '" alt="" draggable="false"></span><span>' + l + '</span></button>').join('') + '</div>' +
+        '<div class="pe-bgstate" id="bgState" aria-live="polite" hidden></div>' +
+        '<div class="pe-adj-row" id="bgAmtRow"><label class="pe-adj-name" for="bgAmt"><span>Blur intensity</span></label><output id="bgAmtOut" for="bgAmt"></output><input type="range" id="bgAmt" min="2" max="60" step="1"></div>' +
         '<div id="bgColRow">' + palette(st.bg.color).replace('aria-label="Colour"', 'aria-label="Background colour"') + '</div>' +
         '<div class="pe-msep" role="separator"></div>' +
-        '<h4 class="pe-subhead">Subject brush</h4>' +
-        '<div class="pe-seg" data-rove="row" data-rove-pick role="radiogroup" aria-label="Brush">' + [['keep', 'Paint subject'], ['erase', 'Erase']].map(([id, l]) =>
+        '<div class="pe-adj-row pe-switchrow"><span class="pe-adj-name">' + peIcon('brush-keep', 18) + '<span id="bgBrushLbl">Background brush tool</span></span>' +
+        '<span class="pe-tog"><span id="bgBrushTxt">Off</span><button type="button" class="switch" role="switch" id="bgBrushOn" aria-checked="false" aria-labelledby="bgBrushLbl"></button></span></div>' +
+        '<div id="bgBrushBox">' +
+        '<div class="pe-seg" data-rove="row" data-rove-pick role="radiogroup" aria-label="Brush">' + [['keep', 'Add mask'], ['erase', 'Remove mask']].map(([id, l]) =>
           '<button type="button" class="pe-segb" role="radio" data-brush="' + id + '" aria-checked="false">' + peIcon('brush-' + id, 18) + '<span>' + l + '</span></button>').join('') + '</div>' +
         '<div class="pe-adj-row"><label class="pe-adj-name" for="bgSize"><span>Brush size</span></label><output id="bgSizeOut" for="bgSize"></output><input type="range" id="bgSize" min="6" max="200" step="1"></div>' +
-        '<p class="pe-note">Paint over what to keep, the person or thing in front; the rest is the background. Erase takes back what was painted too far.</p>' +
+        '<div class="pe-adj-row"><label class="pe-adj-name" for="bgSoft"><span>Brush softness</span></label><output id="bgSoftOut" for="bgSoft"></output><input type="range" id="bgSoft" min="0" max="100" step="1"></div>' +
+        '</div>' +
         '<button type="button" class="btn" id="bgReset">Reset background</button></section>';
     } else pane.innerHTML = '';
     pane.hidden = !['adjust', 'filters', 'retouch', 'background'].includes(tool);
@@ -857,18 +872,29 @@ LiteOS.ready((OS) => {
       return;
     }
     if (tool === 'background') {
-      pane.querySelectorAll('[data-bg]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.bg === st.bg.mode)));
+      /** The mode chosen, also while its subject is still being found: its own controls show at once. */
+      const shown = auto.pendingMode || st.bg.mode;
+      pane.querySelectorAll('[data-bg]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.bg === shown)));
+      $('#bgAmtRow').hidden = shown !== 'blur';
+      $('#bgColRow').hidden = shown !== 'replace';
       pane.querySelectorAll('[data-brush]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.brush === bgUi.brush)));
-      $('#bgAmtRow').hidden = st.bg.mode !== 'blur';
-      $('#bgColRow').hidden = st.bg.mode !== 'replace';
+
       const ba = $('#bgAmt');
       if (document.activeElement !== ba || pending == null) ba.value = String(st.bg.amount);
       $('#bgAmtOut').textContent = String(st.bg.amount);
+      const sw_ = $('#bgBrushOn');
+      sw_.setAttribute('aria-checked', String(bgUi.on));
+      $('#bgBrushTxt').textContent = bgUi.on ? 'On' : 'Off';
+      $('#bgBrushBox').hidden = !bgUi.on;
       const bs = $('#bgSize');
       if (document.activeElement !== bs) bs.value = String(bgUi.size);
       $('#bgSizeOut').textContent = String(bgUi.size);
+      const bf = $('#bgSoft');
+      if (document.activeElement !== bf) bf.value = String(bgUi.soft);
+      $('#bgSoftOut').textContent = String(bgUi.soft);
       pane.querySelectorAll('#bgColRow [data-color]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.color.toLowerCase() === st.bg.color.toLowerCase())));
-      $('#bgReset').disabled = !st.bg.strokes.length && st.bg.mode === 'none';
+      $('#bgReset').disabled = !st.bg.strokes.length && !st.bg.auto && st.bg.mode === 'none';
+      paintBgState();
       return;
     }
     if (tool === 'adjust') {
@@ -893,29 +919,189 @@ LiteOS.ready((OS) => {
   /** A slider's fill (range.js does it for values set from code; this is for the ones set before it ran). */
   const fillFrom0 = (el) => { if (window.LOS_rangeFill) window.LOS_rangeFill(el); };
 
+  /**
+   * Finding the subject
+   *
+   * As in Windows' photo editor, choosing Blur, Remove or Replace finds the subject itself: the background-removal
+   * model on this device (a component, OS.components) runs on the working copy in a worker (bg-worker.js), and its mask
+   * becomes the subject (st.bg.auto, an id in PE_retouch.masks), in the same step as the mode, so one Undo takes both
+   * back. The background brush tool (off until switched on) then adds to the mask or removes from it.
+   *
+   * When the model isn't on this device, choosing a mode offers to download the one an administrator approved (the
+   * desktop asks first) and then finds the subject. When none is approved, the mode is set, the brush tool is switched
+   * on, and a line says to paint the subject.
+   */
+  const MODEL = 'model.background-removal';
+  const WORKER = new URL('bg-worker.js', PE_SCRIPT).href;
+
+  /** What the pane shows: the model's info (null: none approved), what is happening, and the mode being applied. */
+  const auto = { info: undefined, state: 'idle', pct: 0, pendingMode: null, note: '' };
+  let bgWorker = null;
+  let maskSeq = 0;
+  let findSeq = 0;
+  const finding = new Map();
+  async function refreshModel() {
+    auto.info = await OS.components.info(MODEL).catch(() => null);
+    return auto.info;
+  }
+
+  /** The line under the modes: what is happening, or why the subject has to be painted. */
+  function paintBgState() {
+    const el = $('#bgState');
+    if (!el) return;
+    let t = '';
+
+    /** While finding, the picture shows it (placeScan) and a screen reader hears it (say); no line. */
+    if (auto.state === 'finding') t = '';
+    else if (auto.state === 'getting') t = 'Downloading ' + (auto.info ? auto.info.name : 'the background-removal model') + '… ' + auto.pct + '%';
+    else t = auto.note;
+    if (el.dataset.text !== t) { el.dataset.text = t; el.innerHTML = '<span class="pe-note">' + esc(t) + '</span>'; }
+    el.hidden = !t;
+    placeScan();
+  }
+
+  /** The picture as it is on screen now (just where it's drawn), with where it sits, or null. */
+  function snapPicture() {
+    const c = cropPx();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(c.w * fit.k), h = Math.round(c.h * fit.k);
+    if (w < 2 || h < 2) return null;
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.getContext('2d').drawImage(view, Math.round(fit.x * dpr), Math.round(fit.y * dpr), cv.width, cv.height, 0, 0, cv.width, cv.height);
+    return { cv, x: fit.x, y: fit.y, w, h };
+  }
+
+  /**
+   * The result shown by one last sweep of the light that ran while the model worked: the picture as it was is laid
+   * over the result and wiped away behind the band, so the shimmer turns into the reveal. With reduced motion it
+   * fades.
+   */
+  function reveal(before) {
+    if (!before) return;
+    const el = document.createElement('div');
+    el.className = 'pe-reveal';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = before.x + 'px'; el.style.top = before.y + 'px';
+    el.style.width = before.w + 'px'; el.style.height = before.h + 'px';
+    before.cv.className = 'pe-reveal-old';
+    el.appendChild(before.cv);
+    box.appendChild(el);
+    if (scan) scan.hidden = true;
+    let gone = false;
+    const done = () => { if (gone) return; gone = true; el.remove(); before.cv.width = 0; };
+    el.addEventListener('animationend', (e) => { if (e.target === before.cv) done(); });
+    setTimeout(done, 2000);
+  }
+  let scan = null;
+
+  /**
+   * While the model looks for the subject, a light sweeps across the picture (over exactly where it's drawn, fit), so
+   * it's plain the picture is being worked on; the model can't say how far it has got.
+   */
+  function placeScan() {
+    const on = auto.state === 'finding' && tool === 'background' && !!img;
+    if (!on) { if (scan) scan.hidden = true; return; }
+    if (!scan) {
+      scan = document.createElement('div');
+      scan.className = 'pe-scan';
+      scan.setAttribute('aria-hidden', 'true');
+      box.appendChild(scan);
+    }
+    const c = cropPx();
+    scan.style.left = fit.x + 'px';
+    scan.style.top = fit.y + 'px';
+    scan.style.width = Math.round(c.w * fit.k) + 'px';
+    scan.style.height = Math.round(c.h * fit.k) + 'px';
+    scan.hidden = false;
+  }
+
+  /** Chooses what to do with the background; the first time, finds the subject for it. */
+  async function chooseMode(m) {
+    if (auto.state !== 'idle') return;
+    if (st.bg.mode === m) { begin(); st.bg = Object.assign({}, st.bg, { mode: 'none' }); commit(); say('Background left as it is'); return; }
+    if (RT.hasSubject(st.bg)) { begin(); st.bg = Object.assign({}, st.bg, { mode: m }); commit(); say(MODE_NAMES[m]); return; }
+    auto.note = '';
+    auto.pendingMode = m;
+    paintPane();
+    const i = await refreshModel();
+    if (!i) {
+      auto.pendingMode = null;
+      bgUi.on = true;
+      auto.note = 'No background-removal model is approved here, so paint the subject with the brush.' + (OS.user && OS.user.role === 'admin' ? ' Approve a model in the Store to have it found for you.' : '');
+      begin(); st.bg = Object.assign({}, st.bg, { mode: m }); commit();
+      say(MODE_NAMES[m] + '. Paint over what to keep.');
+      return;
+    }
+    if (!i.onDevice) {
+      auto.state = 'getting'; auto.pct = 0; paintPane();
+      const ok = await OS.components.get(MODEL, { onProgress: (l, t) => { const p = t ? Math.floor((l / t) * 100) : 0; if (p !== auto.pct) { auto.pct = p; paintBgState(); } } });
+      auto.state = 'idle';
+      await refreshModel();
+      if (!ok) { auto.pendingMode = null; auto.note = 'Without the model, turn on the background brush tool and paint the subject.'; paintPane(); return; }
+    }
+    await findSubject(m);
+  }
+  const MODE_NAMES = { blur: 'Blur', remove: 'Remove', replace: 'Replace' };
+
+  /** Runs the model on the working copy; its mask becomes the subject, with mode m, in one step. */
+  async function findSubject(m) {
+    if (!work) return;
+    auto.state = 'finding'; paintPane(); say('Finding the subject');
+    try {
+      const comp = await OS.components.load(MODEL);
+      if (!bgWorker) {
+        bgWorker = new Worker(WORKER, { type: 'module' });
+        bgWorker.onmessage = (e) => { const f = finding.get(e.data.id); if (f) { finding.delete(e.data.id); f(e.data); } };
+        bgWorker.onerror = (e) => { finding.forEach((f) => f({ ok: false, error: e.message || 'The model stopped.' })); finding.clear(); bgWorker = null; };
+      }
+      const bitmap = await createImageBitmap(work);
+      const id = ++findSeq;
+      const r = await new Promise((resolve) => { finding.set(id, resolve); bgWorker.postMessage({ id, comp, bitmap }, [bitmap]); });
+      if (!r.ok) throw new Error(r.error);
+      const cv = document.createElement('canvas');
+      cv.width = r.mask.width; cv.height = r.mask.height;
+      cv.getContext('2d').drawImage(r.mask, 0, 0);
+      r.mask.close();
+      const key = 'm' + (++maskSeq);
+      RT.masks.set(key, cv);
+      const before = snapPicture();
+      begin();
+      st.bg = Object.assign({}, st.bg, { auto: key, mode: m });
+      commit();
+      reveal(before);
+      say(MODE_NAMES[m] + '. Subject found');
+    } catch (e) {
+      auto.note = 'The subject couldn’t be found. Turn on the background brush tool and paint it.';
+      OS.notify(e.message || 'The model couldn’t run.', { type: 'error', title: 'Couldn’t find the subject' });
+    } finally {
+      auto.state = 'idle';
+      auto.pendingMode = null;
+      paintPane();
+    }
+  }
+
   /** Retouch's tool and brush, and Background's brush (how they're set, not part of the edit). */
   const rt = { mode: 'heal', size: 30 };
-  const bgUi = { brush: 'keep', size: 60 };
+
+  /** on: the background brush tool switched on (painting the picture does nothing while it's off); soft: 0 to 100. */
+  const bgUi = { brush: 'keep', size: 60, on: false, soft: 0 };
   pane.addEventListener('click', (e) => {
     if (!img || busy) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.rt) { rt.mode = b.dataset.rt; paintPane(); paintCropBar(); say(b.textContent); return; }
     if (b.dataset.brush) { bgUi.brush = b.dataset.brush; paintPane(); say(b.textContent); return; }
-    if (b.dataset.bg) {
-      begin();
-      st.bg = Object.assign({}, st.bg, { mode: st.bg.mode === b.dataset.bg ? 'none' : b.dataset.bg });
-      commit();
-      say(st.bg.mode === 'none' ? 'Background left as it is' : b.textContent + (st.bg.strokes.some((x) => x.keep) ? '' : '. Paint over what to keep.'));
-      return;
-    }
+    if (b.dataset.bg) { chooseMode(b.dataset.bg); return; }
+    if (b.id === 'bgBrushOn') { bgUi.on = !bgUi.on; paintPane(); paint(); say(bgUi.on ? 'Background brush tool on. Paint to add to the subject.' : 'Background brush tool off'); return; }
     if (b.closest('#bgColRow') && b.dataset.color) { begin(); st.bg = Object.assign({}, st.bg, { color: b.dataset.color }); commit(); return; }
     if (b.id === 'rtClear') { begin(); st.fixes = []; commit(); say('All fixes taken off'); return; }
-    if (b.id === 'bgReset') { begin(); st.bg = { mode: 'none', amount: 12, color: '#FFFFFF', strokes: [] }; commit(); say('Background reset'); }
+    if (b.id === 'bgReset') { begin(); st.bg = { mode: 'none', amount: 12, color: '#FFFFFF', strokes: [] }; auto.note = ''; commit(); say('Background reset'); }
   });
   pane.addEventListener('input', (e) => {
     if (e.target.id === 'rtSize') { rt.size = +e.target.value; $('#rtSizeOut').textContent = e.target.value; return; }
     if (e.target.id === 'bgSize') { bgUi.size = +e.target.value; $('#bgSizeOut').textContent = e.target.value; return; }
+    if (e.target.id === 'bgSoft') { bgUi.soft = +e.target.value; $('#bgSoftOut').textContent = e.target.value; return; }
     if (e.target.id === 'bgAmt') { begin(); st.bg = Object.assign({}, st.bg, { amount: +e.target.value }); $('#bgAmtOut').textContent = e.target.value; tintSoon(); }
   });
   pane.addEventListener('change', (e) => { if (e.target.id === 'bgAmt') { commit(); say('Blur ' + st.bg.amount); } });
@@ -1240,7 +1426,7 @@ LiteOS.ready((OS) => {
     return false;
   }
   box.addEventListener('pointerdown', (e) => {
-    if ((tool === 'retouch' || tool === 'background') && !compare && img && !busy && e.button === 0) {
+    if ((tool === 'retouch' || (tool === 'background' && bgUi.on)) && !compare && img && !busy && e.button === 0) {
       const q = frameToSource(toFrame(e));
       const size = tool === 'retouch' ? rt.size : bgUi.size;
       const r = size / 2 / fit.k / coverNow();
@@ -1307,9 +1493,9 @@ LiteOS.ready((OS) => {
       begin();
       if (lb.tool === 'retouch') { st.fixes = st.fixes.concat([{ t: 'heal', pts, r: lb.r }]); commit(); say('Spot fixed'); return; }
       const keep = bgUi.brush === 'keep';
-      st.bg = Object.assign({}, st.bg, { mode: st.bg.mode === 'none' && keep ? 'blur' : st.bg.mode, strokes: st.bg.strokes.concat([{ keep, pts, r: lb.r }]) });
+      st.bg = Object.assign({}, st.bg, { mode: st.bg.mode === 'none' && keep ? 'blur' : st.bg.mode, strokes: st.bg.strokes.concat([bgUi.soft ? { keep, pts, r: lb.r, soft: bgUi.soft } : { keep, pts, r: lb.r }]) });
       commit();
-      say(keep ? 'Subject painted' : 'Subject erased');
+      say(keep ? 'Added to the mask' : 'Removed from the mask');
       return;
     }
     if (erasing) { erasing = false; commit(); return; }
@@ -2037,7 +2223,7 @@ LiteOS.ready((OS) => {
       if (RT.isBusy(st.fixes, st.bg)) {
         const shift = (q) => [q[0] - part.x, q[1] - part.y];
         const fixes = st.fixes.map((f) => (f.t === 'heal' ? Object.assign({}, f, { pts: f.pts.map(shift) }) : Object.assign({}, f, { x: f.x - part.x, y: f.y - part.y })));
-        const bg = Object.assign({}, st.bg, { strokes: st.bg.strokes.map((t) => Object.assign({}, t, { pts: t.pts.map(shift) })) });
+        const bg = Object.assign({}, st.bg, { strokes: st.bg.strokes.map((t) => Object.assign({}, t, { pts: t.pts.map(shift) })), autoAt: [-part.x, -part.y] });
         src = RT.apply(got, k, fixes, bg, [sw * k, sh * k]);
       }
       const drawn = renderBand(src, k, part, w, h, top, bottom, format === 'jpeg', true);
