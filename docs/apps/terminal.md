@@ -62,6 +62,10 @@ The history is one list for every tab: the last 1,000 lines, kept on your drive,
 | Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste |
 | Ctrl+=, Ctrl+-, Ctrl+0 | Bigger, smaller and normal text |
 
+Web addresses in a command's output are links: Ctrl+click one (Cmd+click on a Mac) to open it in the Browser, such as the address `php -S` prints. It opens as a new tab in the Browser window you used last, or in a new window when none is open.
+
+While a command runs, a small spinner takes the prompt's place.
+
 A middle click on a tab closes it too. The **View** menu also has **Scrollback**: how many lines a tab keeps, 1,000 to 20,000. The text size and scrollback are kept on your drive.
 
 **File › Edit start-up file** opens the [start-up file](#the-start-up-file).
