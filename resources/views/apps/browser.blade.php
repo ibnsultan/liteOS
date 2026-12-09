@@ -1,5 +1,5 @@
 {{-- Browser: the app window's page (AppsController). Its scripts and styles are in public/assets/apps/browser/. --}}
-<x-layout-window app="browser" title="Browser" :styles="['browser.css']" :scripts="['app.js']">
+<x-layout-window app="browser" title="Browser" :styles="['browser.css']" :shared="['localhost/localhost.js']" :scripts="['app.js']">
 <div class="app">
   <div class="br-tabs" id="tabs" role="tablist" aria-label="Tabs"></div>
   <div class="toolbar br-toolbar">

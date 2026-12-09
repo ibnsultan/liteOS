@@ -237,6 +237,7 @@ LiteOS.ready((OS) => {
       if (closedTabs.length > 25) closedTabs.shift();
     }
     if (findTab === t) closeFind();
+    dropLocal(t);
     t.pane.remove();
     tabs.splice(i, 1);
     if (!tabs.length) { OS.win.close(); return; }
@@ -320,6 +321,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
+   * Navigation
+   *
    * Opens url in the tab. LiteOS's own address would put LiteOS inside itself, so it gets a card instead. A web page
    * keeps whatever is showing (the previous page) until the new page has loaded, then swaps.
    */
@@ -329,6 +332,8 @@ LiteOS.ready((OS) => {
     if (push) { t.stack = t.stack.slice(0, t.idx + 1); t.stack.push(url); t.idx = t.stack.length - 1; }
     t.url = url;
     applyZoom(t);
+    if (window.LOS_localhost && window.LOS_localhost.isLocal(url)) { showLocal(t, url); return; }
+    dropLocal(t);
     if (isInternal(url)) {
       if (t.frame) { t.frame.remove(); t.frame = null; }
       t.title = PAGES[url];
@@ -352,23 +357,70 @@ LiteOS.ready((OS) => {
     checkFrame(t, url, f);
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | Links clicked inside pages
-  |--------------------------------------------------------------------------
-  |
-  | LiteOS can't see where another site's frame navigates. The LiteOS Frame Helper extension reports each framed
-  | page's address and title; a report is trusted only from the tab's own frame, and only for an address on the origin
-  | that actually sent it (no address-bar spoofing).
-  | 
-  | The page reports itself as it starts, again once its HTML has been read, and at full load. It shows as soon as it
-  | has something to show, not after every script and picture has loaded: right away in place of the spinner, and over
-  | a previous page once it has its title (its head has been read and it's drawing) or shortly after it started. A page
-  | without a title (a video or picture on its own) shows the site, not the previous page's title. A report of the page
-  | asked for, after redirects, replaces it in the history; another is a link followed. A link to a file is saved to
-  | the drive rather than shown in the browser's viewer (checkFrame).
-  |
-  */
+  /**
+   * This device's virtual localhost
+   *
+   * http://localhost:<port> is a server started in LiteOS (php -S in the Terminal or Code), reachable only from
+   * LiteOS's windows on this device (assets/js/localhost/localhost.js). Its pages show in a frame sandboxed like Code's
+   * preview; links and forms inside them come back here as navigations, so back, forward, reload, the address bar and
+   * the title work as for any site. A JSON answer shows in the Browser's JSON viewer instead.
+   */
+  function showLocal(t, url) {
+    const L = window.LOS_localhost;
+    $$('.br-frame', t.pane).forEach((x) => x.remove());
+    t.frame = null;
+    recordVisit(url);
+    if (t.local && t.localPort === L.portOf(url)) { t.local.go(url); return; }
+    dropLocal(t);
+    t.pane.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'br-local';
+    t.pane.appendChild(box);
+    t.title = hostOf(url);
+    t.localPort = L.portOf(url);
+    setLoading(t, true);
+    t.local = L.view(box, url, {
+      onNavigate: (u, method, fromPage) => {
+        dropJson(t);
+        if (fromPage) { t.stack = t.stack.slice(0, t.idx + 1); t.stack.push(u); t.idx = t.stack.length - 1; recordVisit(u); }
+        else if (t.stack[t.idx] !== u) t.stack[t.idx] = u;
+        t.url = u;
+        applyZoom(t);
+        if (t === active) updateChrome();
+      },
+      onTitle: (title) => { t.title = title || hostOf(t.url); if (title) noteTitle(t.url, title); renderTabs(); if (t === active) updateChrome(); },
+      onLoading: (on) => setLoading(t, on),
+      onExternal: (u) => navigate(t, u, true),
+      onDocument: (res, u, type) => {
+        if (!isJsonType(type) || !res.body || res.body.byteLength > JSON_VIEW_MAX) return false;
+        showJson(t, u, new TextDecoder().decode(res.body).replace(/^\uFEFF/, ''));
+        return true;
+      },
+    });
+  }
+  function dropLocal(t) {
+    if (!t.local) return;
+    t.local.destroy();
+    t.local = null;
+    t.localPort = 0;
+    const box = $('.br-local', t.pane);
+    if (box) box.remove();
+  }
+
+  /**
+   * Links clicked inside pages
+   *
+   * LiteOS can't see where another site's frame navigates. The LiteOS Frame Helper extension reports each framed page's
+   * address and title; a report is trusted only from the tab's own frame, and only for an address on the origin that
+   * actually sent it (no address-bar spoofing).
+   *
+   * The page reports itself as it starts, again once its HTML has been read, and at full load. It shows as soon as it
+   * has something to show, not after every script and picture has loaded: right away in place of the spinner, and over
+   * a previous page once it has its title (its head has been read and it's drawing) or shortly after it started. A page
+   * without a title (a video or picture on its own) shows the site, not the previous page's title. A report of the page
+   * asked for, after redirects, replaces it in the history; another is a link followed. A link to a file is saved to
+   * the drive rather than shown in the browser's viewer (checkFrame).
+   */
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.type !== 'liteos-frame-location' || typeof m.url !== 'string') return;
@@ -470,16 +522,17 @@ LiteOS.ready((OS) => {
     renderTabs();
     if (t === active) updateChrome();
   }
-  /*
-  |--------------------------------------------------------------------------
-  | JSON viewer
-  |--------------------------------------------------------------------------
-  |
-  | A JSON document (a web API's answer) shows as text in the OS's own colours, with
-  | a Pretty-print switch as other browsers have; the choice is kept in Browser settings. The text is the server's
-  | as it came, and pretty-printing only re-spaces it, so long numbers keep every digit.
-  |
-  */
+
+  /**
+   * JSON viewer
+   *
+   * A JSON document (a web API's answer, from the web or a local server) shows as text in the OS's own colours, with a
+   * Pretty-print switch as other browsers have; the choice is kept in Browser settings. The text is the server's as it
+   * came, and pretty-printing only re-spaces it, so long numbers keep every digit.
+   */
+  const JSON_VIEW_MAX = 4 * 1048576;
+  const isJsonType = (type) => /^application\/([\w.+-]+\+)?json\s*(;|$)/i.test(String(type || '').trim());
+
   /** The text indented three spaces a level, empty objects and arrays kept on one line. Only for valid JSON. */
   function prettyJson(src) {
     const out = [];
@@ -529,6 +582,10 @@ LiteOS.ready((OS) => {
     const pretty = !!data.settings.jsonPretty && view.jsonValid;
     $('[data-json-pretty]', view).checked = pretty;
     $('.br-json-text', view).textContent = pretty ? prettyJson(view.jsonText) : view.jsonText;
+  }
+  function dropJson(t) {
+    const view = $('.br-json', t.pane);
+    if (view) view.remove();
   }
 
   function isLiteOS(url) {
@@ -1341,6 +1398,8 @@ LiteOS.ready((OS) => {
   }
 
   /**
+   * Downloads
+   *
    * Saves a web file into the drive: to /Downloads, or where the user picks with opts.saveAs. The user's own browser
    * downloads it (through the Frame Helper, else directly when the site allows it), never the LiteOS server, and
    * never to the computer's own Downloads.
@@ -1649,6 +1708,7 @@ LiteOS.ready((OS) => {
   /** Where the tab's page can be searched: here, in its frame (Frame Helper) or nowhere. */
   function findWhere(t) {
     if (t.frame) return hasFrameHelper() && frameOrigin(t) ? 'frame' : 'none';
+    if (t.local) return 'none';
     return 'page';
   }
 
@@ -1751,19 +1811,17 @@ LiteOS.ready((OS) => {
   $('#findNext').addEventListener('click', () => runFind(1));
   $('#findClose').addEventListener('click', closeFind);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Print
-  |--------------------------------------------------------------------------
-  |
-  | A website prints itself in its frame (the Frame Helper asks it to), so the computer's print preview shows the page
-  | as other browsers print it. LiteOS's own pages (the new tab page, History, a JSON document, a file's page) print
-  | the tab without the Browser around it.
-  |
-  */
-  function canPrintTab(t) { return !!t && (!t.frame || hasFrameHelper()); }
+  /**
+   * Print
+   *
+   * A website prints itself in its frame (the Frame Helper asks it to), so the computer's print preview shows the page
+   * as other browsers print it. LiteOS's own pages (the new tab page, History, a JSON document, a file's page) print
+   * the tab without the Browser around it. Pages from this device's local servers can't be reached to print.
+   */
+  function canPrintTab(t) { return !!t && !t.local && (!t.frame || hasFrameHelper()); }
   function printTab(t) {
     if (!t) return;
+    if (t.local) { OS.notify('Pages from this device’s local servers can’t be printed from the Browser.', { title: 'Can’t print this page' }); return; }
     if (t.frame) {
       if (!hasFrameHelper() || !frameOrigin(t)) { OS.notify('Printing websites needs the LiteOS Frame Helper browser extension.', { title: 'Can’t print this page' }); return; }
       t.frame.contentWindow.postMessage({ type: 'liteos-print' }, frameOrigin(t));
