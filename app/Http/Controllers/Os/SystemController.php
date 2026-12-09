@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Os;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AppRegistry;
 use App\Support\Role;
 use App\Support\ServerStats;
 use App\Support\SystemSettings;
@@ -28,6 +29,7 @@ class SystemController extends Controller
             'uploadMax' => ini_get('upload_max_filesize'),
             'userCount' => User::query()->where('role', '!=', Role::Guest->value)->count(),
             'localApps' => config('liteos.local_apps'),
+            'apps' => app(AppRegistry::class)->forClient(),
         ];
 
         return $this->jsonSuccess();

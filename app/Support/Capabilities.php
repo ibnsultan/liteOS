@@ -7,7 +7,7 @@ use App\Models\User;
 /**
  * Capabilities
  *
- * What an account may do, decided in one place (docs/account-types.md). The gates in AppServiceProvider, the routes,
+ * What an account may do, decided in one place. The gates in AppServiceProvider, the routes,
  * the settings filter, the app list sent to the browser and User::toPublic()['can'] all ask for(), so the server and
  * the UI can't disagree.
  *
@@ -17,7 +17,7 @@ use App\Models\User;
  * changePassword (bool). "drive" is a drive on the server; "files" is having files at all, which a guest also has, in
  * its browser (public/guest-sw.js). The Guest account has no drive on the server, can't lock (there's no password to
  * unlock with) and gets web access and apps from the system settings guestWeb and guestApps. A disabled account can
- * do nothing.
+ * do nothing. An app an administrator switched off for everyone (system setting disabledApps) is in no account's list.
  */
 class Capabilities
 {
@@ -31,12 +31,12 @@ class Capabilities
      */
     public static function for(User $user): array
     {
-        $installed = app(AppRegistry::class)->ids();
-
         if ($user->isDisabled()) {
             return ['drive' => false, 'files' => false, 'web' => false, 'apps' => [], 'settingsDevice' => false, 'changeName' => false,
                 'changePassword' => false, 'lock' => false, 'usb' => false, 'print' => false, 'admin' => false, 'otherDrives' => false];
         }
+
+        $installed = self::enabledApps();
 
         if ($user->isGuest()) {
             $web = (bool) SystemSettings::get('guestWeb');
@@ -71,6 +71,37 @@ class Capabilities
             'admin' => false,
             'otherDrives' => false,
         ];
+    }
+
+    /**
+     * The installed apps in launcher order, without those an administrator switched off for everyone (system setting
+     * disabledApps). Every account's apps come from this list, so a switched-off app leaves the launcher, the dock,
+     * "Open with", file associations and the "app" gate for every account type at once.
+     *
+     * @return list<string>
+     */
+    public static function enabledApps(): array
+    {
+        $off = self::cleanDisabledApps(SystemSettings::get('disabledApps'));
+
+        return array_values(array_diff(app(AppRegistry::class)->ids(), $off));
+    }
+
+    /**
+     * A list of apps to switch off, keeping installed app ids only and never a system app ("system": true in its
+     * manifest: Files and Settings), which can't be switched off.
+     *
+     * @return list<string>
+     */
+    public static function cleanDisabledApps(mixed $ids): array
+    {
+        if (! is_array($ids)) {
+            return [];
+        }
+        $apps = app(AppRegistry::class);
+
+        return array_values(array_unique(array_filter($ids, fn ($id) => is_string($id) && ($app = $apps->find($id)) !== null
+            && empty($app['system']))));
     }
 
     /**

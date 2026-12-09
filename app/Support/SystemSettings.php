@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
  * Settings for the whole instance, changed by administrators in Settings › System: the instance name (shown on the
  * sign-in screen and in the browser tab) and the storage quota new accounts get (Local accounts have their own).
  * Also whether the Guest account is on, and what guests may do. Stored one row per key; anything not stored yet comes
- * from the defaults here. Keys are the MVP's camelCase names, which the Settings app sends.
+ * from the defaults here. Keys are camelCase names, which the Settings app sends.
  */
 class SystemSettings
 {
@@ -27,8 +27,10 @@ class SystemSettings
      *   administrator turns it on, and how many days are kept
      * - adminOtherDrives: administrators opening other accounts' drives, read-only (App\Support\OtherDrives): off until
      *   turned on
+     * - disabledApps: built-in apps switched off for every account (App\Support\Capabilities::enabledApps); system apps
+     *   (Files, Settings) can't be
      *
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
      */
     public static function defaults(): array
     {
@@ -47,13 +49,14 @@ class SystemSettings
             'usageTracking' => false,
             'usageKeepDays' => 90,
             'adminOtherDrives' => false,
+            'disabledApps' => [],
         ];
     }
 
     /**
      * Every setting, stored values over the defaults.
      *
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
      */
     public static function all(): array
     {
@@ -94,7 +97,7 @@ class SystemSettings
      * than the default storage, nor one file larger than an extraction.
      *
      * @param  array<string, mixed>  $changes
-     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool}
+     * @return array{instanceName: string, defaultQuotaMB: int, defaultLocalQuotaMB: int, guestEnabled: bool, guestWeb: bool, guestApps: list<string>|null, createdAt: string|null, archiveMaxTotalMB: int, archiveMaxFileMB: int, archiveMaxRatio: int, archiveMaxEntries: int, usageTracking: bool, usageKeepDays: int, adminOtherDrives: bool, disabledApps: list<string>}
      *
      * @throws ValidationException
      */
@@ -150,6 +153,9 @@ class SystemSettings
             if (array_key_exists($key, $changes)) {
                 $clean[$key] = (bool) $changes[$key];
             }
+        }
+        if (array_key_exists('disabledApps', $changes)) {
+            $clean['disabledApps'] = Capabilities::cleanDisabledApps($changes['disabledApps']);
         }
         if (array_key_exists('guestApps', $changes)) {
             $clean['guestApps'] = Capabilities::cleanPermissions(['apps' => $changes['guestApps']])['apps'];
