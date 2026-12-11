@@ -25,7 +25,7 @@ Open and Save As use your LiteOS drive and start in **Documents**. You can also 
 
 ## Saving and printing
 
-**AutoSave** is off to start with. Turn it on with the switch in the title bar, and changes are saved on their own a moment after you make them. Print slides, notes, the outline or handouts (one to nine slides a page) from **File › Print**.
+**AutoSave** is off to start with. Turn it on with the switch in the ribbon's tab row, beside the tabs, and changes are saved on their own a moment after you make them. Print slides, notes, the outline or handouts (one to nine slides a page) from **File › Print**.
 
 ## Shortcuts
 
@@ -44,4 +44,4 @@ Open and Save As use your LiteOS drive and start in **Documents**. You can also 
 
 ## Not available yet
 
-Sharing and working on a deck together, version history, and recording with the camera or microphone inside LiteOS. Some content in PowerPoint files, such as embedded objects and 3D models, isn't shown, but it's kept when the file is saved.
+Version history, and recording with the camera or microphone inside LiteOS. Some content in PowerPoint files, such as embedded objects and 3D models, isn't shown, but it's kept when the file is saved.

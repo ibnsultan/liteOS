@@ -4,7 +4,7 @@ A command line for the files on your drive. Terminal runs the LiteOS shell: a sm
 
 ![Terminal](../assets/apps/terminal.png)
 
-It isn't a server shell. Nothing you type runs on the server or on the computer in front of you, and there are no network commands. Every command works through the same file access as Files, so it can do what Files can do on your drive, and nothing more.
+It isn't a server shell. Nothing you type runs on the server or on the computer in front of you, and the only command that reaches the network is `composer`, for package hosts. Every command works through the same file access as Files, so it can do what Files can do on your drive, and nothing more. `python` and `php` run in the browser, in a sandbox (see [Python, PHP and Composer](#python-php-and-composer)).
 
 The same shell is the terminal in [Code](code.md), where it works inside the project folder.
 
@@ -488,9 +488,23 @@ sed '1d' marks.csv | cut -d , -f 2
 | `true`, `false` | Succeed or fail, doing nothing |
 | `exit [N]`, `break`, `continue`, `shift [N]` | In scripts (at the prompt, `exit` closes the tab) |
 
+### Python, PHP and Composer
+
+These run once an administrator has approved the Python and PHP components in the [Store](README.md#store). Each downloads to the device the first time it's used.
+
+| Command | What it does |
+| ------- | ------------ |
+| `python file.py` | Runs a Python file in the browser, in a sandbox: it sees the files in its own folder and saves files back there, but can't reach the rest of your drive or LiteOS. Stops after 1 minute, or with Ctrl+C. |
+| `python` | The interactive Python prompt. `input()` asks in the terminal, in browsers that can pause Python while they wait (such as Chrome or Edge 137 or newer). |
+| `php file.php [args]` | Runs a PHP file the same way, with its project's files copied in. `php -r 'code'`, `php -l`, `php -m` and `php -i` work too. |
+| `php -S localhost:8000` | PHP's development server, on a `localhost` only LiteOS windows on this device can reach. Ctrl+click the address it prints to open it in the Browser; Ctrl+C stops it. |
+| `composer command` | Composer: `install`, `require`, `update`, `remove`, `dump-autoload` and the rest, in the folder you're in. Packages come through LiteOS from package hosts only. |
+
+What each copies in, what's saved back, and what isn't available is on the [Code](code.md#running-python-and-php) page. In Terminal the copy is the script's own folder with its subfolders, except at the top of the drive and in its own folders (Desktop, Documents and so on), where it's only that folder's files.
+
 ### In Code
 
-Code's terminal is the same shell inside the project folder: `/` is the project folder, and paths can't leave it. `open` opens a file in a tab, and `run` refreshes the live preview. There's no start-up file, `~name`, or `exit` to close a tab there.
+Code's terminal is the same shell inside the project folder: `/` is the project folder, and paths can't leave it. `open` opens a file in a tab, and `run` refreshes the live preview. Code can have several terminals open in its panel. There's no start-up file, `~name`, or `exit` to close a tab there.
 
 ## Limits
 

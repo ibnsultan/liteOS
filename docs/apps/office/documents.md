@@ -16,14 +16,14 @@ Open and Save As use your LiteOS drive and start in **Documents**. You can also 
 
 - **Writing:** styles, lists, sorting, find and replace, and a style gallery you can change
 - **Tables:** merge and split cells, borders, shading, header rows that repeat on each page
-- **Pictures and objects:** pictures, shapes, icons, text boxes, WordArt, charts, SmartArt, equations, cover pages and signature lines
+- **Pictures and objects:** pictures, shapes, icons, text boxes, WordArt, charts, SmartArt, equations, cover pages and signature lines. **Insert › Object** adds a new object or any file, shown as its content or as an icon; edits made in its app come back, and a linked object follows its file
 - **Pages:** headers and footers, page numbers, sections, columns, breaks, watermarks, line numbers, hyphenation and page borders
 - **References:** footnotes and endnotes, a table of contents, captions, citations and a bibliography, an index
-- **Review:** comments, Track Changes, Compare, Restrict Editing, spelling and grammar, a thesaurus, language, and an accessibility check
+- **Review:** comments, Track Changes (moved pictures and tables included), Compare and Combine (with Word files too), Restrict Editing, spelling and grammar, a thesaurus, language, and an accessibility check
 - **Mailings:** envelopes, labels, and mail merge from a CSV or Sheets file, to a new document, the printer or PDF
 - **Draw:** pens and highlighters, an eraser, and Ink to Shape
 - **Views:** Read Mode, Focus, Web Layout, Outline, Draft and Split; Text mode and the word count are in the status bar
-- **Protection:** open read-only, encrypt with a password, or mark as final (**File › Info**)
+- **Protection:** open read-only, encrypt with a password (and change or remove it later), or mark as final (**File › Info**)
 
 ## Saving and printing
 
@@ -50,4 +50,4 @@ Open and Save As use your LiteOS drive and start in **Documents**. You can also 
 
 ## Not available yet
 
-Sharing a document with other people, digital signatures, and Ink to Math.
+Digital signatures and Ink to Math.

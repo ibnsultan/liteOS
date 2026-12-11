@@ -20,7 +20,8 @@ Open and Save As use your LiteOS drive and start in **Documents**. You can also 
 - **Data:** sort and filter, import text and CSV, Text to Columns, Flash Fill, Remove Duplicates, data validation, Consolidate, subtotals, grouping, What-If Analysis and Forecast Sheet
 - **PivotTables** with slicers
 - **Charts:** column, bar, line, area, pie, doughnut, scatter and combo, plus sparklines
-- **Objects:** pictures, shapes, icons, WordArt, links, notes and ink
+- **Objects:** pictures, shapes, icons, WordArt, equations, SmartArt, timelines, date pickers, links, notes and ink (with a finger too), with lasso select, align and the Selection Pane
+- **Sheet backgrounds:** a picture behind the cells
 - **Page Layout:** margins, orientation, print area, print titles, page breaks and themes
 - **Review:** spelling, comments and notes, protecting a sheet or the workbook, and an accessibility check
 - **View:** freeze panes, split, custom views, Page Break Preview, Focus Mode, full screen and the Watch Window

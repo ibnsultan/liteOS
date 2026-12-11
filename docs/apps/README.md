@@ -47,6 +47,25 @@ Where you set up LiteOS and your account. It's grouped like this:
 
 Device settings such as Bluetooth, network and printers only work when LiteOS runs on a LiteLink device. On an ordinary computer they're shown greyed out.
 
+## Store
+
+![Store](../assets/apps/store.png)
+
+Where apps from a store, and the components apps use, come from. It's laid out in **Home**, **Apps**, **Components** and **Installed**, with **Settings** for administrators.
+
+- **Apps:** what's approved on this server, with what each app can use: files you open with it, its own folders, your whole drive, your camera and microphone, or the clipboard. Administrators and standard accounts install the ones they want, and remove them again; Local accounts and the guest see the apps an administrator chose for them.
+- **Components:** the runtimes and models apps use, such as Python and PHP for Code and Terminal, and background removal for Photos. A component can have several builds (Python core or full, PHP 8.3, 8.4 or 8.5); you use the default build unless you pick another. Components download to the device you're using and stay there for every account on it. A device keeps one build of each, and asks before swapping it. A download carries on when the Store closes.
+- **Installed:** your store apps and the components on this device, with their size, to remove.
+
+Administrators also:
+
+- set the store's address (Settings);
+- approve an app or a component's build, update it, roll it back to the version before, or remove it. Each download is checked against the size and checksum the store lists, and an update that asks for more than before waits for approval again;
+- choose the default build of a component;
+- under **Installed › System apps**, switch LiteOS's own apps off or on for everyone. A switched-off app leaves every account's launcher, dock and Open with until it's switched back on. Files, Settings and the Store are always on.
+
+Apps from a store run sandboxed, away from your account: they see the files you open or save with them, and the folders and rights the administrator approved, and nothing else. See [App reference](development/reference.md#store-apps) for how they're built.
+
 ## Notes
 
 ![Notes](../assets/apps/notes.png)
@@ -56,6 +75,8 @@ Device settings such as Bluetooth, network and printers only work when LiteOS ru
 Quick notes. Each note is a text file in the **Notes** folder of your drive, so it can also be opened in Code or any other text app. Notes save on their own as you type. Search finds notes by their text.
 
 ## Notepad
+
+![Notepad](../assets/apps/notepad.png)
 
 Plain text files. Text files (.txt, .log) open here when you double-click them, on every account, Guest and Local accounts included. Code is still there for full accounts under **Open with**.
 
@@ -87,7 +108,7 @@ Scripts inside a PDF never run, links to the web ask before they open, and attac
 
 ## Code
 
-A code editor laid out like a desktop IDE, with a live preview for HTML and Markdown, a console and a terminal. See [Code](code.md).
+A code editor laid out like a desktop IDE, with a live preview for HTML and Markdown, a console and a terminal. It runs Python and PHP files, Composer, and PHP or HTML sites as web apps, all in the browser. See [Code](code.md).
 
 ## Media
 
@@ -102,6 +123,8 @@ Plays photos, music and videos from your drive, and live TV.
 
 ## Photos
 
+![Photos](../assets/apps/photos.png)
+
 Edits pictures: JPEG, PNG, WebP, GIF, BMP and AVIF. Photos opens on All photos, your pictures from anywhere on your drive, newest first; click one to edit it, and the arrow at the top left brings you back. You can also choose Edit on a picture in Files, on the desktop, or in Media's photo viewer (the pen button), or Open a picture from somewhere else. Media still opens pictures when you double-click them.
 
 - Crop: drag the frame's corners and sides, or move it. The aspect ratio button under the picture shows a row of ratios (Free, Original, Square, 9:16, 16:9 and more); pick one, then Done. With the frame picked, the arrow keys move it and Shift and the arrows change its size.
@@ -109,7 +132,7 @@ Edits pictures: JPEG, PNG, WebP, GIF, BMP and AVIF. Photos opens on All photos, 
 - Adjust: sliders for brightness, exposure, contrast, highlights, shadows and vignette, and for saturation, warmth, tint and sharpness. Double-click a slider to set it back to 0.
 - Mark up: the bar under the picture has a pen, a highlighter, shapes, text, blur, pixelate (to hide faces or numbers) and an eraser. Choose a tool again to pick its colour and size, and the kind of stroke: the pen draws freehand, with arrowheads, or straight lines and arrows; the highlighter freehand or straight; Text has its font. Shapes has a line, triangles, rectangles (square or rounded corners), a diamond, a pentagon, a hexagon, a star and a circle, each as an outline, filled, or with a light fill, and with a normal, dashed, dotted, sketchy or spongy line (Shift keeps a shape regular).
 - Retouch: Spot fix takes out a spot or something small you brush over, filling it from what's around it; Red eye darkens a red pupil you click.
-- Background: paint over what to keep (the subject brush; Erase takes back too much), then blur the rest, take it out (saved as PNG so it stays see-through) or replace it with a colour.
+- Background: blur what's behind the subject, take it out (saved as PNG so it stays see-through) or replace it with a colour. The first time you choose one, Photos finds the subject itself, with the background-removal model an administrator approved in the [Store](#store); it's downloaded to the device once, and runs there. Without a model, or to correct what it found, paint over what to keep with the subject brush (Erase takes back too much).
 - Properties (the info button at the top, or Alt+Enter): the picture's name, where it is, its type, its size in pixels and on disk, and when it was changed.
 - Filters: Auto enhance sets the light and colour for you; the filters show your picture in each, and Strength sets how much of the one you chose.
 - Undo, Redo and Reset at the top left; Before and after (or holding \\) shows the picture as it was. Nothing changes the picture until you save.
@@ -125,9 +148,18 @@ Edits pictures: JPEG, PNG, WebP, GIF, BMP and AVIF. Photos opens on All photos, 
 
 Browses the web in tabs.
 
-- A new tab page with shortcuts, and a choice of search engine: Google, Bing, Brave Search or Wikipedia
-- History, and downloads that are saved to the **Downloads** folder of your drive
-- Save a page, a link, a picture, or a video or sound, straight to your drive
+- A new tab page with shortcuts and your most visited sites, and a choice of search engine: Google, Bing, Brave Search or Wikipedia
+- Bookmarks: the star in the address bar (Ctrl+D) keeps a page, the bookmarks bar shows them (Ctrl+B), and the Bookmarks page (Ctrl+Shift+O) arranges them
+- Find in page (Ctrl+F, then F3 or Ctrl+G for the next match), with every match marked
+- Zoom (Ctrl+plus, Ctrl+minus, Ctrl+0), kept for each site; the badge in the address bar shows the level
+- History (Ctrl+H), reopening a closed tab (Ctrl+Shift+T), and printing (Ctrl+P)
+- Private windows (Ctrl+Shift+N), which keep no history, no tabs for next time and no list of downloads
+- Downloads (Ctrl+J) are saved to the **Downloads** folder of your drive, or a folder you pick; they never go to the computer's own Downloads. Save a page, a link, a picture, or a video or sound, straight to your drive
+- A JSON viewer: an API's answer shows as text in LiteOS's colours, with a Pretty-print switch
+- `localhost`: a server started on this device with `php -S` in [Code](code.md) or [Terminal](terminal.md) opens at its `http://localhost:<port>` address, with back, forward and reload working as for any site
+- Browser settings: the search engine, what opens on start-up (the new tab page, the tabs from last time, or a page of your own), the bookmarks bar, Pretty-print, zoom for each site, history, and where downloads go
+
+Some sites refuse to be shown inside another page. On a LiteLink device the LiteOS Frame Helper lets them load normally; elsewhere, a card says the site can't be shown here.
 
 ## Whiteboard
 
@@ -232,6 +264,8 @@ Every Unicode character, to find and copy.
 
 ## Sound Recorder
 
+![Sound Recorder](../assets/apps/recorder.png)
+
 Records sound from a microphone. Recordings are kept in **Music › Recordings**, or the folder you choose in Settings.
 
 - Record, pause and go on, and stop to save, with the time and a live waveform as you go (R, or Ctrl+R, starts and stops; Space pauses).
@@ -251,7 +285,7 @@ The browser asks for permission to use the microphone the first time.
 
 ![Terminal](../assets/apps/terminal.png)
 
-A command line for your files, in tabs: pipes, redirection, variables, aliases, scripts with `if`, `for` and `while`, and commands for text, archives, the Trash and the desktop. Nothing typed runs on the server. See [Terminal](terminal.md).
+A command line for your files, in tabs: pipes, redirection, variables, aliases, scripts with `if`, `for` and `while`, and commands for text, archives, the Trash and the desktop, with `python`, `php` and `composer` once an administrator approves them. Nothing typed runs on the server. See [Terminal](terminal.md).
 
 ## Coming next
 
