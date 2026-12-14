@@ -3883,6 +3883,15 @@
       const nameInput = $('.fdlg-name', box);
       const search = $('.fdlg-search input', box);
       const accepts = (e) => e.type === 'dir' || !accept.length || accept.includes((e.ext || '').toLowerCase());
+      /**
+       * Whether a file is of the type picked in the type box, as Explorer's dialogs list only those: a save's one
+       * format (.jpg and .jpeg alike), an open's accepted kinds; with no type every file shows.
+       */
+      const ofType = (e) => {
+        const x = (e.ext || '').toLowerCase();
+        if (mode === 'save') return !wantExt || x === wantExt || (wantExt === 'jpg' && x === 'jpeg');
+        return accepts(e);
+      };
       const isVirtual = (p) => p === 'home:' || p === 'device:';
       const folderName = (p) => (p === 'home:' ? 'Home' : p === 'device:' ? 'This PC'
         : isUsbPath(p) ? USB.parse(p).path === '/' ? USB.driveName(USB.parse(p).id) : baseName(USB.parse(p).path) : p === '/' ? 'My drive' : baseName(p));
@@ -4016,6 +4025,7 @@
         const q = query.trim().toLowerCase();
         const shown = entries
           .filter((e) => mode !== 'folder' || e.type === 'dir')
+          .filter((e) => e.type === 'dir' || e.drive || ofType(e))
           .filter((e) => !q || e.name.toLowerCase().includes(q))
           .sort((a, b) => (a.type === b.type ? 0 : a.type === 'dir' ? -1 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true }));
         list.innerHTML = shown.length ? shown.map((e) => '<button type="button" role="option" class="item' + (sel === e ? ' sel' : '') + (accepts(e) ? '' : ' dim') + '"' +
@@ -4130,6 +4140,7 @@
           }
           typeAt = i; wantExt = mode === 'save' ? ty.ext : '';
           $('span', btn).textContent = typeLabel(ty);
+          draw();
         } })), { x: r.left, y: r.bottom + 2 }, { parent: box, cls: 'fdlg-typemenu', onClose: () => { btn.setAttribute('aria-expanded', 'false'); btn.focus({ preventScroll: true }); } });
         const m = $('.fdlg-typemenu', box);
         if (m) { m.style.minWidth = r.width + 'px'; const cur = m.querySelectorAll('.menu-item')[typeAt]; if (cur) cur.classList.add('is-current'); }
