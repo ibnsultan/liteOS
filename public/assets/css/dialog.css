@@ -55,7 +55,10 @@ p.dlg-body { display: block; white-space: pre-line; }
 .msg-form { display: contents; }
 /* a prompt's field label: quieter than the title above it */
 .msg-form .field > span { font-weight: 400; color: var(--muted); }
-.msg-foot { padding: 4px 16px 16px; } /* one surface: no band or line between the message and its buttons */
+/* a prompt's box: the height of the buttons below it, with room between them */
+.msg-form .input { height: 32px; padding: 0 10px; }
+.msg-form .field { margin-bottom: 6px; }
+.msg-foot { padding: 4px 22px 18px; } /* one surface: no band or line between the message and its buttons */
 .msg-foot .btn { min-width: 80px; }
 .msgbox.flash { animation: msgFlash .45s ease; }
 @keyframes msgFlash { 0%, 100% { box-shadow: var(--dlg-shadow); } 25%, 75% { box-shadow: var(--dlg-shadow), 0 0 0 2px var(--accent); } 50% { box-shadow: var(--dlg-shadow); } }
