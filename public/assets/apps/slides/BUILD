@@ -1,5 +1,5 @@
 app: slides 2.0.0
-built: 2026-12-13T15:44:51.337Z
+built: 2026-12-14T08:50:03.775Z
 package-lock.json: c1808bcc1447214d40bcfdca009de0248202bd448ab881d959cb69f36640befb
-app source (apps/slides/src): 514e4fc5f5f317b4283c88afb0ad0ef473f0ee943e566cec80e8aad02b8355c2
-shared source (packages/*/src): 02d5973c7ae3add6a7314fe7aa7e2ba739e92cc2355ff9e1dc35cc9bab6aeedd
+app source (apps/slides/src): 58620635be321d9380deb665c8579ac1fbc4e7d0c7c4bd9ddb09633623955e43
+shared source (packages/*/src): 11b2cacf0e6f817e3a307c1d9ed3d7be7f0363f41d7d8d11fadfffa0fe4b59dc
