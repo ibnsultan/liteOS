@@ -774,7 +774,10 @@
    * File, folder, confirm, prompt and alert dialogs, with browser fallbacks.
    */
   const dialog = {
-    /** Pick a file. opts: { title, accept: ['ldoc'], startIn: '/Documents' } -> path | null */
+    /**
+     * Pick a file. opts: { title, accept: ['ldoc'], startIn: '/Documents', multiple } -> path | null; with multiple:
+     * true, a list of paths | null.
+     */
     open(opts) {
       if (host) return host.dialog.open(opts || {}, winId);
       return Promise.resolve(window.prompt('Path to open', (opts && opts.startIn) || '/Documents/'));

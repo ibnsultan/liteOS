@@ -1685,6 +1685,100 @@ LiteOS.ready((OS) => {
   });
 
   /**
+   * Uploads
+   *
+   * A web page's file chooser (an <input type=file>, a label or button that clicks one, or showOpenFilePicker) opens
+   * LiteOS's Open dialog on the user's drive instead of the computer's: the Frame Helper stops the browser's own and asks
+   * here with what the page accepts. The files picked go back to the page as File objects, as if picked in the
+   * browser's chooser; a cancelled dialog sends nothing. Trusted only from the frame of the tab in front, one dialog at
+   * a time; every request is answered at once (ack), so the helper knows this Browser handles it.
+   *
+   * A folder chooser (webkitdirectory) has no LiteOS version yet. Off a LiteLink device the page gets the computer's
+   * own; on one, where the device's own files mustn't be browsed, it is refused.
+   */
+  const MEDIA_MORE = { image: ['avif', 'ico', 'tif', 'tiff', 'jfif', 'heic', 'heif'], video: ['mkv', 'avi', '3gp'], audio: ['opus', 'weba', 'mid', 'midi'] };
+  const ACCEPT_MIME = {
+    'application/pdf': ['pdf'], 'application/json': ['json'], 'application/xml': ['xml'], 'text/xml': ['xml'],
+    'application/zip': ['zip'], 'application/x-zip-compressed': ['zip'], 'application/gzip': ['gz'], 'application/x-7z-compressed': ['7z'],
+    'text/plain': ['txt'], 'text/csv': ['csv'], 'text/html': ['html', 'htm'], 'text/css': ['css'], 'text/markdown': ['md'],
+    'text/javascript': ['js', 'mjs'], 'application/javascript': ['js', 'mjs'], 'application/rtf': ['rtf'],
+    'application/msword': ['doc'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
+    'application/vnd.ms-excel': ['xls'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+    'application/vnd.ms-powerpoint': ['ppt'], 'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx'],
+    'application/vnd.oasis.opendocument.text': ['odt'], 'application/vnd.oasis.opendocument.spreadsheet': ['ods'],
+    'application/vnd.oasis.opendocument.presentation': ['odp'], 'image/jpeg': ['jpg', 'jpeg', 'jfif'], 'image/png': ['png'],
+    'image/gif': ['gif'], 'image/webp': ['webp'], 'image/svg+xml': ['svg'], 'image/bmp': ['bmp'], 'image/avif': ['avif'],
+    'image/tiff': ['tif', 'tiff'], 'image/x-icon': ['ico'], 'image/heic': ['heic'], 'video/mp4': ['mp4', 'm4v'],
+    'video/webm': ['webm'], 'video/quicktime': ['mov'], 'audio/mpeg': ['mp3'], 'audio/wav': ['wav'], 'audio/ogg': ['ogg', 'oga', 'opus'],
+    'audio/flac': ['flac'], 'audio/aac': ['aac'], 'audio/mp4': ['m4a'],
+  };
+  const MIME_OF = {};
+  Object.keys(ACCEPT_MIME).forEach((mime) => ACCEPT_MIME[mime].forEach((x) => { if (!MIME_OF[x]) MIME_OF[x] = mime; }));
+
+  /**
+   * The extensions the Open dialog lists for an accept attribute (".png,image/*,application/pdf"). A type it doesn't
+   * know makes it list every file: the page checks what it was given, and hiding a file it takes would be worse.
+   */
+  function acceptExts(accept) {
+    const kinds = OS.kinds || {};
+    const out = new Set();
+    for (const raw of String(accept || '').split(',')) {
+      const a = raw.trim().toLowerCase();
+      if (!a) continue;
+      const group = /^(image|video|audio|text)\/\*$/.exec(a);
+      const list = a.startsWith('.') ? [a.slice(1)]
+        : group ? (kinds[group[1]] || []).concat(group[1] === 'text' ? ['csv', 'tsv', 'rtf'] : MEDIA_MORE[group[1]])
+          : ACCEPT_MIME[a];
+      if (!list || !list.length) return [];
+      list.forEach((x) => out.add(x));
+    }
+    return [...out];
+  }
+
+  /** Files on the drive (or a USB drive) as File objects for a web page, typed by extension. */
+  function filesOf(paths) {
+    return Promise.all(paths.map(async (p) => {
+      const blob = await OS.fs.readBlob(p);
+      const name = p.split('/').pop();
+      const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+      return new File([blob], name, { type: MIME_OF[ext] || blob.type || '' });
+    }));
+  }
+
+  let picking = false;
+  let uploadDir = '/Documents';
+  window.addEventListener('message', async (e) => {
+    const m = e.data;
+    if (!m || m.type !== 'liteos-frame-pick' || typeof m.id !== 'string') return;
+    const t = tabs.find((x) => x.frame && x.frame.contentWindow === e.source);
+    if (!t) return;
+    const to = e.origin && e.origin !== 'null' ? e.origin : '*';
+    const reply = (data) => { try { e.source.postMessage(Object.assign({ type: 'liteos-frame-picked', id: m.id }, data), to); } catch (err) { /* frame gone */ } };
+    try { e.source.postMessage({ type: 'liteos-frame-pick-ack', id: m.id }, to); } catch (err) { return; }
+    if (t !== active || picking) { reply({ files: null }); return; }
+    /** The click that asked was no link (see the blur handler): no loading bar. */
+    if (t.loadTimer) { clearTimeout(t.loadTimer); t.loadTimer = 0; setLoading(t, false); }
+    if (m.folder) {
+      if (!OS.device.api) { reply({ native: true }); return; }
+      OS.notify('This site asks for a whole folder, and folders can’t be uploaded from LiteOS yet.', { title: 'Can’t upload a folder' });
+      reply({ files: null });
+      return;
+    }
+    picking = true;
+    try {
+      const got = await OS.dialog.open({ title: 'Open', accept: acceptExts(m.accept), startIn: uploadDir, multiple: !!m.multiple });
+      const paths = got == null ? [] : [].concat(got).filter((p) => typeof p === 'string');
+      if (!paths.length) { reply({ files: null }); return; }
+      const dir = paths[0].slice(0, paths[0].lastIndexOf('/'));
+      if (paths[0].startsWith('/')) uploadDir = dir || '/';
+      reply({ files: await filesOf(paths) });
+    } catch (err) {
+      OS.notify(err.message, { title: 'Couldn’t upload the file' });
+      reply({ files: null });
+    } finally { picking = false; }
+  });
+
+  /**
    * Find in page
    *
    * Ctrl+F opens the find bar at the top right of the page. Matches are marked as you type (the CSS Custom Highlight

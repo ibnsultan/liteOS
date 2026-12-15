@@ -3825,7 +3825,8 @@
    * File picker, laid out like the Windows Open / Save As window: a title bar (the calling app's icon, the title, ×),
    * back / forward / up, the address with its crumbs, refresh and search, a "New folder" command, the places and a
    * details list, then "File name" and the file type, with the main button and Cancel.
-   * mode: 'open' | 'save' | 'folder'. Resolves to a path or null.
+   * mode: 'open' | 'save' | 'folder'. Resolves to a path or null; an open with o.multiple resolves to a list of paths
+   * (Ctrl + click adds or removes a file, Shift + click takes a run of them, as in Explorer) or null.
    *
    * The kinds in the type box are a save's formats ({types: [{label, ext}]}, or the one ext), or the kinds an open
    * accepts. Home (the Quick access folders) and This PC (the drives) are pages of the pane, not folders: nothing is
@@ -3846,10 +3847,14 @@
     const typeLabel = (t) => t.label + ' (' + (mode === 'save' ? '*.' + t.ext : accept.map((x) => '*.' + x).join(';')) + ')';
     let typeAt = Math.max(0, types.findIndex((t) => t.ext === extOf(o.ext)));
     let wantExt = types.length && mode === 'save' ? types[typeAt].ext : '';
-    return modal((box, done) => {
+    const multi = mode === 'open' && !!o.multiple;
+    return modal((box, finish) => {
+      const done = (p) => finish(multi && typeof p === 'string' ? [p] : p);
       let cwd = o.startIn || (o.defaultName && o.defaultName.startsWith('/') ? parent(o.defaultName) : '/Documents');
       let entries = [];
       let sel = null;
+      let picked = [];
+      let shown = [];
       let query = '';
       const back = [];
       const fwd = [];
@@ -3984,7 +3989,7 @@
           idle();
           if (seq !== loadSeq) return;
           if (how === 'push' && path !== cwd) { back.push(cwd); fwd.length = 0; }
-          cwd = path; entries = (r || []).filter((e) => !e.name.startsWith('.')); sel = null;
+          cwd = path; entries = (r || []).filter((e) => !e.name.startsWith('.')); sel = null; picked = [];
           query = ''; search.value = '';
           if (mode === 'folder') nameInput.value = isVirtual(cwd) ? '' : folderName(cwd);
           if (!isVirtual(cwd)) tree.kids.set(cwd, subfolders(entries));
@@ -4023,28 +4028,46 @@
         $('.fdlg-ro', box).hidden = !stickReadOnly();
         $('[data-b=mkdir]', box).disabled = readOnlyHere();
         const q = query.trim().toLowerCase();
-        const shown = entries
+        shown = entries
           .filter((e) => mode !== 'folder' || e.type === 'dir')
           .filter((e) => e.type === 'dir' || e.drive || ofType(e))
           .filter((e) => !q || e.name.toLowerCase().includes(q))
           .sort((a, b) => (a.type === b.type ? 0 : a.type === 'dir' ? -1 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-        list.innerHTML = shown.length ? shown.map((e) => '<button type="button" role="option" class="item' + (sel === e ? ' sel' : '') + (accepts(e) ? '' : ' dim') + '"' +
-            ' aria-selected="' + (sel === e) + '" data-i="' + entries.indexOf(e) + '">' +
+        list.innerHTML = shown.length ? shown.map((e) => '<button type="button" role="option" class="item' + (isSel(e) ? ' sel' : '') + (accepts(e) ? '' : ' dim') + '"' +
+            ' aria-selected="' + isSel(e) + '" data-i="' + entries.indexOf(e) + '">' +
             '<span class="nm">' + (e.drive ? window.LOS_sysIconImg(e.drive, 20, { cls: 'tile filetile' }) : isVirtual(cwd) ? window.LOS_sysIconImg(folderRole(e.path), 20, { cls: 'tile filetile' }) : fileTile(e, 20, 5)) + '<span>' + esc(e.name) + '</span></span>' +
             '<span class="c">' + (e.mtime ? esc(fmtWhen(e.mtime)) : '') + '</span><span class="c">' + esc(e.drive ? 'Drive' : typeName(e)) + '</span>' +
             '<span class="c sz">' + (e.type === 'dir' ? '' : esc(fmtSize(e.size))) + '</span></button>').join('')
           : '<div class="fdlg-empty">' + (q ? 'No items match your search.' : 'This folder is empty.') + '</div>';
       }
 
+      /** Whether a row is selected: the one item, or with several allowed, one of the files picked. */
+      const isSel = (e) => (multi && picked.length ? picked.includes(e) : sel === e);
+
       /**
        * Select an item. It is marked in place, not redrawn: a redraw would swap the row under the pointer between
-       * the clicks of a double-click.
+       * the clicks of a double-click. With several files allowed, Ctrl adds or removes a file and Shift takes the
+       * files from the last one clicked to this one; the name box then lists them in quotes, as Explorer does.
        */
-      function choose(en) {
-        sel = en;
-        if (mode === 'folder') nameInput.value = en.type === 'dir' ? en.name : folderName(cwd);
-        else if (en.type === 'file') nameInput.value = en.name;
-        $$('[data-i]', list).forEach((r) => { const on = entries[+r.dataset.i] === en; r.classList.toggle('sel', on); r.setAttribute('aria-selected', on); });
+      function choose(en, how) {
+        how = how || {};
+        if (multi && en.type === 'file') {
+          const from = shown.indexOf(sel);
+          if (how.shiftKey && from >= 0) {
+            const to = shown.indexOf(en);
+            picked = shown.slice(Math.min(from, to), Math.max(from, to) + 1).filter((x) => x.type === 'file' && accepts(x));
+          } else if (how.ctrlKey || how.metaKey) {
+            picked = picked.includes(en) ? picked.filter((x) => x !== en) : picked.concat(en);
+            sel = en;
+          } else { picked = [en]; sel = en; }
+          nameInput.value = picked.length > 1 ? picked.map((x) => '"' + x.name + '"').join(' ') : picked.length ? picked[0].name : '';
+        } else {
+          sel = en;
+          picked = [];
+          if (mode === 'folder') nameInput.value = en.type === 'dir' ? en.name : folderName(cwd);
+          else if (en.type === 'file') nameInput.value = en.name;
+        }
+        $$('[data-i]', list).forEach((r) => { const on = isSel(entries[+r.dataset.i]); r.classList.toggle('sel', on); r.setAttribute('aria-selected', on); });
       }
 
       /**
@@ -4080,6 +4103,15 @@
           sel = null;
         }
         if (mode === 'open') {
+          const quoted = multi ? name.match(/"[^"]+"/g) : null;
+          if (quoted && quoted.length > 1) {
+            const hits = quoted.map((q) => entries.find((e) => e.type === 'file' && e.name.toLowerCase() === q.slice(1, -1).toLowerCase()));
+            const missing = quoted.find((q, i) => !hits[i] || !accepts(hits[i]));
+            if (!missing) return finish(hits.map((e) => e.path));
+            notify(missing + ' isn’t in this folder, or can’t be opened here.', { type: 'error', title: 'Can’t open file' });
+            return;
+          }
+          if (quoted && quoted.length === 1) name = quoted[0].slice(1, -1);
           if (sel && sel.type === 'dir' && (!name || name === sel.name)) return load(sel.path, 'push');
           if (!name) { nameInput.focus({ preventScroll: true }); return; }
           const hit = entries.find((e) => e.name.toLowerCase() === name.toLowerCase());
@@ -4112,7 +4144,7 @@
         if (!t || t.disabled) return;
         if (t.dataset.place) load(t.dataset.place, 'push');
         else if (t.dataset.crumb) load(t.dataset.crumb, 'push');
-        else if (t.dataset.i != null) { const en = entries[+t.dataset.i]; if (accepts(en)) choose(en); }
+        else if (t.dataset.i != null) { const en = entries[+t.dataset.i]; if (accepts(en)) choose(en, e); }
         else if (t.dataset.b === 'back') { if (back.length) { fwd.push(cwd); load(back.pop()); } }
         else if (t.dataset.b === 'fwd') { if (fwd.length) { back.push(cwd); load(fwd.pop()); } }
         else if (t.dataset.b === 'up') { if (upOf(cwd)) load(upOf(cwd), 'push'); }
@@ -4209,7 +4241,7 @@
         if (en.type === 'dir') load(en.path, 'push');
         else if (accepts(en)) { choose(en); ok(); }
       });
-      search.addEventListener('input', () => { query = search.value; sel = null; draw(); });
+      search.addEventListener('input', () => { query = search.value; sel = null; picked = []; draw(); });
       search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
       nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
       setTimeout(() => {
