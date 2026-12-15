@@ -1860,6 +1860,91 @@ LiteOS.ready((OS) => {
   };
 
   /**
+   * Saving from web pages
+   *
+   * What a page saves goes to the user's drive through LiteOS's Save as dialog, never the computer's (the Frame
+   * Helper's picker.js asks):
+   * - showSaveFilePicker() ('liteos-frame-save-pick'): the place picked becomes a grant, a random key the page writes
+   *   with ('liteos-frame-save-write') and reads back ('liteos-frame-save-read'). A grant writes only that one file and
+   *   only for the frame (and site) it was given to; each save replaces the file in place.
+   * - a download the page makes itself ('liteos-frame-save-file' with the file, 'liteos-frame-save-link' with a web
+   *   address): a page can start these without the person, so they always ask where to save.
+   * Ordinary downloads (a link to a file the Browser opens itself) still go straight to Downloads (see Downloads).
+   * Dialogs open only for the tab in front, one at a time; the answer is 'liteos-frame-saved'.
+   */
+  const grants = new Map();
+  let saving = false;
+  let saveDir = '/Documents';
+  const newKey = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''); };
+  const cleanName = (n) => String(n || '').replace(/[\\/<>:"|?*]+/g, '_').trim().slice(0, 255);
+
+  /** A file's bytes written at a path, replacing what was there. */
+  async function writeAt(path, blob) {
+    return OS.fs.writeBase64(path, await OS.util.toBase64(blob));
+  }
+
+  /** LiteOS's Save as dialog for a page. -> path | null */
+  async function askSave(name, types, startIn) {
+    if (saving) return null;
+    saving = true;
+    try {
+      const seen = new Set();
+      const list = (Array.isArray(types) ? types : []).filter((t) => t && typeof t.ext === 'string' && /^[a-z0-9]{1,10}$/.test(t.ext) && !seen.has(t.ext) && seen.add(t.ext))
+        .map((t) => (t.label ? { label: String(t.label).slice(0, 100), ext: t.ext } : { ext: t.ext }));
+      const file = cleanName(name) || 'Untitled' + (list.length ? '.' + list[0].ext : '');
+      const ext = file.includes('.') ? file.split('.').pop().toLowerCase() : '';
+      return await OS.dialog.save({ title: 'Save as', defaultName: startIn + '/' + file, types: list.length ? list : undefined, ext: list.some((t) => t.ext === ext) ? ext : undefined });
+    } finally { saving = false; }
+  }
+
+  window.addEventListener('message', async (e) => {
+    const m = e.data;
+    if (!m || typeof m.type !== 'string' || !m.type.startsWith('liteos-frame-save-')) return;
+    const t = tabs.find((x) => x.frame && x.frame.contentWindow === e.source);
+    if (!t) return;
+    const to = e.origin && e.origin !== 'null' ? e.origin : '*';
+    const reply = (data) => { if (typeof m.id === 'string') { try { e.source.postMessage(Object.assign({ type: 'liteos-frame-saved', id: m.id }, data), to); } catch (err) { /* frame gone */ } } };
+    const grant = typeof m.grant === 'string' ? grants.get(m.grant) : null;
+    const granted = grant && grant.win === e.source && grant.origin === e.origin;
+    /** The click that asked for a save was no link (see the blur handler): no loading bar. */
+    if (t === active && /-(pick|file|link)$/.test(m.type) && t.loadTimer) { clearTimeout(t.loadTimer); t.loadTimer = 0; setLoading(t, false); }
+
+    if (m.type === 'liteos-frame-save-pick') {
+      if (t !== active) { reply({ grant: null }); return; }
+      const path = await askSave(m.name, m.types, saveDir);
+      if (!path) { reply({ grant: null }); return; }
+      if (path.startsWith('/')) saveDir = U.dirname(path) || '/';
+      const key = newKey();
+      grants.set(key, { path, win: e.source, origin: e.origin });
+      reply({ grant: key, name: path.split('/').pop() });
+    } else if (m.type === 'liteos-frame-save-write') {
+      if (!granted || !(m.blob instanceof Blob)) { reply({ ok: false, error: 'This page may not save there.' }); return; }
+      try { await writeAt(grant.path, m.blob); reply({ ok: true }); }
+      catch (err) { reply({ ok: false, error: err.message }); OS.notify(err.message, { type: 'error', title: 'Couldn’t save the file' }); }
+    } else if (m.type === 'liteos-frame-save-read') {
+      if (!granted) { reply({ blob: null }); return; }
+      try { reply({ blob: await OS.fs.readBlob(grant.path) }); } catch (err) { reply({ blob: null }); }
+    } else if (m.type === 'liteos-frame-save-file') {
+      if (t !== active || !(m.blob instanceof Blob)) return;
+      const path = await askSave(m.name, [], '/Downloads');
+      if (!path) return;
+      try {
+        const entry = await writeAt(path, m.blob);
+        const where = (entry && entry.path) || path;
+        const folder = U.dirname(where);
+        OS.notify(where.split('/').pop() + ' was saved to ' + (folder === '/' ? 'your drive' : folder.split('/').pop()) + '.', {
+          type: 'success', title: 'File saved',
+          actions: [{ label: 'Open', action: () => openSaved(where) }, { label: 'Show in folder', action: () => OS.open('files', { path: folder, select: where }) }],
+        });
+      } catch (err) { OS.notify(err.message, { type: 'error', title: 'Couldn’t save the file' }); }
+    } else if (m.type === 'liteos-frame-save-link') {
+      const url = typeof m.url === 'string' ? safeUrl(m.url) : null;
+      if (t !== active || !url || saving) return;
+      download(url, null, { saveAs: true, name: cleanName(m.name), tab: t });
+    }
+  });
+
+  /**
    * Find in page
    *
    * Ctrl+F opens the find bar at the top right of the page. Matches are marked as you type (the CSS Custom Highlight
