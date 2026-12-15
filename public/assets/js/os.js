@@ -939,10 +939,28 @@
   const filesSync = 'BroadcastChannel' in window ? new BroadcastChannel('liteos-files') : null;
   const filesChanged = () => { if (filesSync) filesSync.postMessage('changed'); };
 
-  /** The drop helper of an app window under the pointer (Files exposes window.__losDropAt), or null. */
+  /**
+   * The drop helper of an app window under the pointer (Files exposes window.__losDropAt), or null. A helper that
+   * answers 'take:' to a hover wants the files themselves (the Browser, for a web page): on the drop it is called with
+   * the phase 'take' and the paths of the files dragged (folders left out), and nothing is moved.
+   */
   function frameDropAt(t) {
     if (!t || t.tagName !== 'IFRAME') return null;
     try { const fn = t.contentWindow && t.contentWindow.__losDropAt; return typeof fn === 'function' ? { frame: t, fn } : null; } catch (e) { return null; }
+  }
+
+  /**
+   * The app frame under a point while icons are dragged. Frames take no pointer then (see .desk-dragging), so the
+   * window under the point is found and its frame is looked for by where it is.
+   */
+  function frameAt(x, y, t) {
+    if (t && t.tagName === 'IFRAME') return t;
+    const w = t && t.closest && t.closest('.win');
+    if (!w) return null;
+    return Array.from(w.querySelectorAll('iframe')).find((f) => {
+      const r = f.getBoundingClientRect();
+      return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    }) || null;
   }
 
   /**
@@ -987,7 +1005,7 @@
       const dy = ev.clientY - sy;
       layer.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
       const t = document.elementFromPoint(ev.clientX, ev.clientY);
-      const fr = drag.some((x) => x.dataset.file) ? frameDropAt(t) : null;
+      const fr = drag.some((x) => x.dataset.file) ? frameDropAt(frameAt(ev.clientX, ev.clientY, t)) : null;
       if (!fr || (inFrame && fr.frame !== inFrame.frame)) leaveFrame();
       if (fr) {
         const r = fr.frame.getBoundingClientRect();
@@ -1012,6 +1030,13 @@
       const files = drag.filter((x) => x.dataset.file).map((x) => x.dataset.file);
       if (inFrame) {
         const dest = ev.type === 'pointercancel' ? null : inFrame.dest;
+        if (dest === 'take:') {
+          const r = inFrame.frame.getBoundingClientRect();
+          const plain = drag.filter((x) => x.dataset.file && x.dataset.type !== 'dir').map((x) => x.dataset.file);
+          try { inFrame.fn(ev.clientX - r.left, ev.clientY - r.top, 'take', plain); } catch (err) { /* frame gone */ }
+          inFrame = null;
+          return;
+        }
         leaveFrame();
         if (dest === 'trash:') { await trashDeskFiles(drag); filesChanged(); }
         else if (dest && dest !== '/Desktop') {
@@ -4745,6 +4770,9 @@
     openApp('monitor');
   }
 
+  /** Drags offered to web pages (LiteOSHost.drag): token -> { paths, at }. */
+  const DRAGS = new Map();
+
   /**
    * Host API for apps
    *
@@ -4760,6 +4788,31 @@
     saveSettings,
     focusWindow(id) { const w = wins.get(id); if (w) focus(w); closePops(); hideMenu(); },
     focusChanged() { setTimeout(raiseFramed, 0); },
+
+    /**
+     * Files dragged out of a LiteOS window onto a web page in the Browser. The paths stay here, under a random token
+     * that travels in the drag data in their place: a web page sees the token only once the person drops there, and
+     * the Browser trades it for the files, once, within a minute. offer(paths) -> token; take(token) -> paths | null.
+     */
+    drag: {
+      offer(paths) {
+        const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p).slice(0, 500);
+        if (!list.length) return '';
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        const now = Date.now();
+        DRAGS.forEach((d, k) => { if (now - d.at > 60000) DRAGS.delete(k); });
+        DRAGS.set(token, { paths: list, at: now });
+        return token;
+      },
+      take(token) {
+        const d = typeof token === 'string' ? DRAGS.get(token) : null;
+        if (!d) return null;
+        DRAGS.delete(token);
+        return Date.now() - d.at > 60000 ? null : d.paths.slice();
+      },
+    },
 
     /** Apps forward the switcher keys here (their key events don't reach the shell). */
     switcher: { key: (e) => switcherKey(e), release: () => switcherCommit(), get open() { return SW.open; } },

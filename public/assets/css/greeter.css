@@ -204,6 +204,8 @@ img.appicon { display: block; object-fit: contain; -webkit-user-drag: none; user
 .desk-drag-layer .desk-icon { position: absolute; opacity: .85; pointer-events: none; }
 .desk-icon.drop { background: rgba(255,255,255,.3); border-color: rgba(255,255,255,.6); }
 .os-root.desk-dragging, .os-root.desk-dragging * { cursor: default !important; }
+/* while icons are dragged no frame takes the pointer (a web page's frame in the Browser would keep the drop) */
+.os-root.desk-dragging iframe { pointer-events: none; }
 .desk-icon {
   pointer-events: auto; width: 86px; padding: 8px 4px 6px; border-radius: var(--radius-l); border: 1px solid transparent; background: transparent;
   display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: default; color: #fff;

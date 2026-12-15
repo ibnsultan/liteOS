@@ -1133,6 +1133,12 @@
     perf,
     capture,
     dialog,
+
+    /**
+     * Files dragged onto a web page in the Browser (LiteOSHost.drag): offer(paths) -> token, for the drag data;
+     * take(token) -> paths | null, once. null where the shell doesn't offer it.
+     */
+    drag: host && host.drag ? Object.freeze({ offer: (paths) => host.drag.offer(paths), take: (token) => host.drag.take(token) }) : null,
     menu,
     closeMenu,
     util,

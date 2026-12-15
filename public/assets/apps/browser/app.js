@@ -426,6 +426,9 @@ LiteOS.ready((OS) => {
     if (!m || m.type !== 'liteos-frame-location' || typeof m.url !== 'string') return;
     const t = tabs.find((x) => x.frame && x.frame.contentWindow === e.source);
     if (!t) return;
+    
+    /** On a LiteLink device, files dropped from the device itself are refused in the page (see Drag and drop). */
+    if (OS.device.api) { try { e.source.postMessage({ type: 'liteos-frame-policy', hostFiles: false }, e.origin); } catch (err) { /* frame gone */ } }
     const url = safeUrl(m.url);
     if (!url) return;
     try { if (new URL(url).origin !== e.origin) return; } catch (err) { return; }
@@ -1777,6 +1780,84 @@ LiteOS.ready((OS) => {
       reply({ files: null });
     } finally { picking = false; }
   });
+
+  /**
+   * Drag and drop
+   *
+   * Files dragged from LiteOS onto a web page drop there as files, as if dragged from the computer, through the Frame
+   * Helper. Two kinds of drag:
+   * - rows dragged out of Files (the browser's drag and drop): their paths stay with the shell under a token that
+   *   travels in the drag data (OS.drag). The page shows the drag as files; when the person drops, the helper sends the
+   *   token here ('liteos-frame-drop') and gets the files back. A token is good once, so a page can't ask for more.
+   * - desktop icons, dragged by the shell (its pointer, not the browser's drag and drop): the shell asks this window
+   *   what is under the pointer (__losDropAt, as it asks Files). Over a web page with the helper the answer is 'take:',
+   *   and the drag is played to the page ('liteos-frame-drag'); on the drop the shell hands over the paths and the
+   *   files go to the page ('liteos-frame-drop-files').
+   * Folders aren't dropped (pages get files only). On a LiteLink device a page refuses files dropped from the device
+   * itself ('liteos-frame-policy'), and says so here.
+   */
+  const dropAll = (paths) => paths.filter((p) => typeof p === 'string' && p);
+  async function plainFiles(paths) {
+    const kept = [];
+    for (const p of dropAll(paths)) {
+      try { const st = await OS.fs.stat(p); if (!st || st.type !== 'dir') kept.push(p); } catch (err) { /* gone */ }
+    }
+    if (!kept.length && paths.length) OS.notify('Only files can be dropped onto a website, not folders.', { title: 'Can’t drop a folder' });
+    return kept;
+  }
+
+  window.addEventListener('message', async (e) => {
+    const m = e.data;
+    if (!m || typeof m.type !== 'string' || !m.type.startsWith('liteos-frame-')) return;
+    const t = tabs.find((x) => x.frame && x.frame.contentWindow === e.source);
+    if (!t) return;
+    const to = e.origin && e.origin !== 'null' ? e.origin : '*';
+    if (m.type === 'liteos-frame-host-drop') {
+      OS.notify('Files from this device can’t be dropped here. Drag them from Files or the desktop instead.', { title: 'Can’t drop these files' });
+      return;
+    }
+    if (m.type !== 'liteos-frame-drop' || typeof m.id !== 'string') return;
+    const reply = (files) => { try { e.source.postMessage({ type: 'liteos-frame-dropped', id: m.id, files }, to); } catch (err) { /* frame gone */ } };
+    const paths = OS.drag && typeof m.token === 'string' ? OS.drag.take(m.token) : null;
+    if (!paths || t !== active) { reply(null); return; }
+    try {
+      const kept = await plainFiles(paths);
+      reply(kept.length ? await filesOf(kept) : null);
+    } catch (err) {
+      OS.notify(err.message, { title: 'Couldn’t drop the files' });
+      reply(null);
+    }
+  });
+
+  /** The web page of the tab in front under a point of this window, and the point in the page's own pixels. */
+  function pageAt(x, y) {
+    const t = active;
+    if (!t || !t.frame || t.frame.hidden || !hasFrameHelper() || !frameOrigin(t)) return null;
+    const r = t.frame.getBoundingClientRect();
+    if (x < r.left || y < r.top || x >= r.right || y >= r.bottom) return null;
+    const z = t.frame.offsetWidth ? r.width / t.frame.offsetWidth : 1;
+    return { t, x: (x - r.left) / z, y: (y - r.top) / z };
+  }
+  let shellDrag = null;
+  const tellPage = (t, msg) => { try { t.frame.contentWindow.postMessage(msg, frameOrigin(t)); } catch (err) { /* frame gone */ } };
+  const dragEnded = () => { if (shellDrag) { tellPage(shellDrag, { type: 'liteos-frame-drag', phase: 'leave' }); shellDrag = null; } };
+  window.__losDropAt = (x, y, phase, paths) => {
+    const at = phase === 'leave' ? null : pageAt(x, y);
+    if (!at || (shellDrag && shellDrag !== at.t)) dragEnded();
+    if (!at) return null;
+    if (phase === 'take') {
+      shellDrag = null;
+      const t = at.t;
+      plainFiles(paths || []).then((kept) => (kept.length ? filesOf(kept) : null)).then((files) => {
+        if (files) tellPage(t, { type: 'liteos-frame-drop-files', x: at.x, y: at.y, files });
+        else tellPage(t, { type: 'liteos-frame-drag', phase: 'leave' });
+      }, (err) => { OS.notify(err.message, { title: 'Couldn’t drop the files' }); tellPage(t, { type: 'liteos-frame-drag', phase: 'leave' }); });
+      return null;
+    }
+    shellDrag = at.t;
+    tellPage(at.t, { type: 'liteos-frame-drag', phase: 'over', x: at.x, y: at.y });
+    return 'take:';
+  };
 
   /**
    * Find in page

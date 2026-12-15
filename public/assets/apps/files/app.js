@@ -1485,6 +1485,10 @@ LiteOS.ready((OS) => {
     ev.dataTransfer.effectAllowed = 'copyMove';
     ev.dataTransfer.setData(DND, JSON.stringify(dragPaths));
     ev.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    
+    /** For a web page in the Browser: the paths stay with the shell, under this token (OS.drag). */
+    const token = OS.drag ? OS.drag.offer(dragPaths) : '';
+    if (token) ev.dataTransfer.setData('application/x-liteos-drag', token);
   });
   document.addEventListener('dragend', () => { dragPaths = null; document.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop')); main.classList.remove('dragover'); });
 
